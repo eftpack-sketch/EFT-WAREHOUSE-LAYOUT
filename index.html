@@ -1,0 +1,3527 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>EFT WAREHOUSE SIMULATOR — 2.5D Slotting Game</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" async></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Thai:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Noto Sans Thai', 'Inter', system-ui, -apple-system, sans-serif;
+      background: #0b1120;
+      color: #f8fafc;
+      user-select: none;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: grab;
+    }
+    canvas:active { cursor: grabbing; }
+    .rack-beam-bar {
+      height: 6px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #c2410c, #f97316, #fb923c, #c2410c);
+      box-shadow: 0 2px 8px rgba(249, 115, 22, 0.35);
+    }
+    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scroll::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.08); border-radius: 8px; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.45); border-radius: 8px; }
+    .custom-scroll::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 0.72); }
+    .modal-backdrop {
+      background: rgba(2, 6, 23, 0.78);
+      backdrop-filter: blur(5px);
+    }
+    @keyframes popIn {
+      from { opacity: 0; transform: scale(0.96) translateY(8px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .animate-pop { animation: popIn 0.16s ease-out forwards; }
+    @keyframes spinIcon {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .spin-icon { display: inline-block; animation: spinIcon 0.85s linear infinite; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100">
+
+  <!-- ==================== TOP HUD NAVIGATION BAR ==================== -->
+  <header id="topHeader" class="fixed top-0 left-0 right-0 z-30 bg-slate-900/95 backdrop-blur-md border-b border-slate-700/80 shadow-xl">
+    <div class="px-2.5 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2">
+      <!-- Brand -->
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-orange-500 to-amber-400 flex items-center justify-center shadow-md shrink-0 font-extrabold text-slate-950 text-sm tracking-tight">
+          EFT
+        </div>
+        <div class="leading-tight min-w-0">
+          <h1 class="text-xs sm:text-sm md:text-base font-extrabold text-white tracking-wide truncate">EFT WAREHOUSE SIMULATOR</h1>
+          <p class="text-[10px] sm:text-[11px] text-slate-400 truncate">Row A–J • 110 Rack • 3 ชั้น × 4 Bay (1,320 Bay)</p>
+        </div>
+      </div>
+
+      <!-- Search + Barcode Scanner -->
+      <div class="relative flex-1 min-w-[190px] max-w-md order-3 lg:order-2">
+        <div class="flex items-center gap-1.5">
+          <div class="relative flex-1">
+            <input id="searchInput" type="text" autocomplete="off"
+              placeholder="ค้นหา Customer, Part No., Rack (เช่น KUBOTA, A1)..."
+              class="w-full bg-slate-800 border border-slate-600 focus:border-amber-400 rounded-xl pl-8 pr-8 py-1.5 text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-none transition" />
+            <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs">🔍</span>
+            <button id="btnClearSearch" type="button" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs px-1">✕</button>
+          </div>
+          <button id="btnScanSearch" type="button" title="สแกนบาร์โค้ด / QR เพื่อค้นหา"
+            class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-amber-300 rounded-xl px-2.5 py-1.5 text-xs font-bold flex items-center gap-1 shrink-0 transition">
+            <span>📷</span><span class="hidden sm:inline">สแกน</span>
+          </button>
+        </div>
+        <div id="searchDropdown" class="hidden absolute left-0 right-0 mt-1.5 bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200 max-h-72 overflow-y-auto custom-scroll z-50"></div>
+      </div>
+
+      <!-- Action Buttons & KPI -->
+      <div class="flex items-center gap-1.5 order-2 lg:order-3 flex-wrap">
+        <!-- Desktop KPI -->
+        <div class="hidden xl:flex items-center gap-2 bg-slate-800/90 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span id="kpiBays" class="font-bold text-emerald-400">0 / 1,320 Bay</span>
+          <span class="text-slate-600">|</span>
+          <span id="kpiTypes" class="font-bold text-amber-300">🟧 0 • 🟦 0</span>
+        </div>
+
+        <!-- Mission Drawer Button -->
+        <button id="btnToggleMission" type="button"
+          class="bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl px-2.5 py-1.5 text-xs font-extrabold flex items-center gap-1.5 shadow transition">
+          <span>📋</span>
+          <span class="hidden sm:inline">โจทย์จัดวาง</span>
+          <span id="missionHeaderBadge" class="bg-slate-950/80 text-emerald-300 rounded-full px-1.5 text-[10px] font-extrabold leading-4">0/0</span>
+        </button>
+
+        <!-- Import XLSX / PDF Button -->
+        <button id="btnOpenImport" type="button" title="นำเข้าไฟล์โจทย์ .xlsx / .csv / .pdf"
+          class="bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl px-2.5 py-1.5 text-xs font-extrabold flex items-center gap-1 shadow transition">
+          <span>📊</span><span class="hidden md:inline">นำเข้า .xlsx/.pdf</span>
+        </button>
+
+        <!-- Staging Zone Button -->
+        <button id="btnOpenStaging" type="button"
+          class="bg-purple-600 hover:bg-purple-500 text-white rounded-xl px-2.5 py-1.5 text-xs font-bold flex items-center gap-1.5 shadow transition">
+          <span>📦</span>
+          <span class="hidden sm:inline">จุดพักงาน</span>
+          <span id="stagingBadge" class="bg-amber-400 text-slate-950 rounded-full px-1.5 text-[10px] font-extrabold leading-4">0</span>
+        </button>
+
+        <!-- Instant Sync Button -->
+        <button id="btnQuickSync" type="button" title="ดึงข้อมูลล่าสุดจาก Google Sheets ทันที"
+          class="bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/50 text-sky-300 rounded-xl px-2.5 py-1.5 text-xs font-bold flex items-center gap-1 transition">
+          <span id="quickSyncIcon">🔄</span>
+          <span class="hidden sm:inline">ซิงก์</span>
+        </button>
+
+        <!-- Cloud Status Button -->
+        <button id="btnCloudModal" type="button" title="ตั้งค่าการเชื่อมต่อ Google Sheets Cloud Sync"
+          class="bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-xl px-2.5 py-1.5 text-xs font-bold flex items-center gap-1.5 transition">
+          <span id="syncDot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+          <span id="syncLabel" class="text-amber-300">⏳ กำลังซิงก์</span>
+          <span id="syncTimeText" class="hidden sm:inline text-[10px] font-mono text-slate-400"></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== ACTIVE QUICK-SLOTTING BANNER ==================== -->
+  <div id="activeSlotBanner" class="hidden fixed top-[106px] lg:top-[64px] left-1/2 -translate-x-1/2 z-25 w-[94%] max-w-xl pointer-events-auto">
+    <div class="bg-emerald-950/95 border-2 border-emerald-400 rounded-2xl px-3.5 py-2.5 shadow-2xl flex items-center justify-between gap-3 backdrop-blur-md">
+      <div class="min-w-0">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span class="text-[10px] font-extrabold bg-emerald-400 text-slate-950 px-2 py-0.5 rounded-md">🎯 โหมดแตะวางด่วน</span>
+          <span id="activeSlotTypeBadge" class="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-amber-400/20 text-amber-300 border border-amber-400/50">🟧 พาเลท • ชั้น 2–3</span>
+        </div>
+        <div id="activeSlotText" class="text-xs sm:text-sm font-extrabold text-white truncate mt-0.5">Customer • Part No.</div>
+        <div id="activeSlotSub" class="text-[11px] text-emerald-200 truncate">แตะ Rack บนผังแล้วจิ้ม Bay ว่างเพื่อวางทันที</div>
+      </div>
+      <button id="btnCancelActiveSlot" type="button"
+        class="bg-slate-800 hover:bg-rose-600 text-white rounded-xl px-3 py-1.5 text-xs font-extrabold shrink-0 transition">
+        ✕ ยกเลิก
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== LEFT MISSION DRAWER (SLOTTING GAME) ==================== -->
+  <aside id="missionDrawer" class="fixed top-[58px] left-0 bottom-0 z-30 w-full sm:w-[375px] bg-slate-900/95 backdrop-blur-md border-r border-slate-700/80 shadow-2xl flex flex-col transition-transform duration-200 -translate-x-full">
+    <div class="p-3.5 border-b border-slate-700/80 space-y-2.5 bg-slate-900">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-extrabold text-white flex items-center gap-1.5">📋 โจทย์จัดวางสินค้า (Slotting)</h2>
+          <p id="missionSummarySub" class="text-[11px] text-emerald-300 font-semibold">ยังไม่มีรายการโจทย์ (นำเข้า .xlsx / .pdf เพื่อเริ่ม)</p>
+        </div>
+        <button id="btnCloseMissionDrawer" type="button" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold">✕</button>
+      </div>
+
+      <!-- Overall Progress Bar -->
+      <div class="space-y-1">
+        <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden border border-slate-700">
+          <div id="missionProgressBar" class="h-full bg-gradient-to-r from-emerald-500 to-teal-300 transition-all duration-300" style="width: 0%;"></div>
+        </div>
+        <div id="missionCapacityLine" class="flex items-center justify-between text-[10px] font-bold text-slate-400">
+          <span>🟧 พาเลท: 0 / 0 Bay</span>
+          <span>🟦 ถัง/TANK: 0 / 0 Bay</span>
+        </div>
+      </div>
+
+      <!-- Drawer Toolbar -->
+      <div class="flex flex-wrap gap-1.5 pt-0.5">
+        <button id="btnDrawerImportXlsx" type="button" class="bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl px-2.5 py-1.5 text-[11px] font-extrabold transition">📊 นำเข้า .xlsx/.pdf</button>
+        <button id="btnDownloadTemplateXlsx" type="button" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition">📥 เทมเพลต</button>
+        <button id="btnDrawerClearMission" type="button" class="bg-rose-950/80 hover:bg-rose-700 border border-rose-700/70 text-rose-200 rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition ml-auto">🗑️ ล้างโจทย์</button>
+      </div>
+
+      <!-- Filters -->
+      <div class="flex flex-wrap gap-1.5">
+        <input id="missionFilterInput" type="text" autocomplete="off" placeholder="กรอง Customer, Part No...."
+          class="flex-1 min-w-[120px] bg-slate-800 border border-slate-700 focus:border-emerald-400 rounded-xl px-2.5 py-1.5 text-xs text-white placeholder-slate-400 focus:outline-none" />
+        <select id="missionFilterCustomer" class="bg-slate-800 border border-slate-700 rounded-xl px-2 py-1.5 text-[11px] font-bold text-amber-200 max-w-[125px]">
+          <option value="ALL">ลูกค้าทั้งหมด</option>
+        </select>
+        <select id="missionFilterType" class="bg-slate-800 border border-slate-700 rounded-xl px-2 py-1.5 text-[11px] font-bold text-slate-200">
+          <option value="ALL">ทั้งหมด</option>
+          <option value="PENDING">ยังไม่ครบ</option>
+          <option value="PALLET">🟧 พาเลท</option>
+          <option value="DRUM">🟦 ถัง/TANK</option>
+          <option value="DONE">✅ ครบแล้ว</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Mission Cards List -->
+    <div id="missionListBody" class="flex-1 overflow-y-auto custom-scroll p-3 space-y-2.5"></div>
+  </aside>
+
+  <!-- ==================== 2.5D ISOMETRIC CANVAS STAGE ==================== -->
+  <main id="canvasContainer" class="fixed inset-0">
+    <canvas id="warehouseCanvas"></canvas>
+  </main>
+
+  <!-- ==================== CAMERA CONTROLS (BOTTOM RIGHT) ==================== -->
+  <div class="fixed right-3 bottom-4 z-20 flex flex-col gap-1.5">
+    <button id="btnZoomIn" type="button" title="ซูมเข้า"
+      class="w-10 h-10 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-white font-bold text-lg shadow-lg flex items-center justify-center transition">+</button>
+    <button id="btnZoomOut" type="button" title="ซูมออก"
+      class="w-10 h-10 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-white font-bold text-lg shadow-lg flex items-center justify-center transition">−</button>
+    <button id="btnResetCam" type="button" title="รีเซ็ตมุมกล้อง"
+      class="w-10 h-10 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-amber-400 font-bold text-sm shadow-lg flex items-center justify-center transition">⟲</button>
+  </div>
+
+  <!-- ==================== MOBILE KPI & DESKTOP LEGEND (BOTTOM LEFT) ==================== -->
+  <div class="fixed left-3 bottom-4 z-20 pointer-events-none flex flex-col gap-1.5">
+    <div class="xl:hidden flex items-center gap-2 bg-slate-900/90 backdrop-blur-sm border border-slate-700/80 rounded-xl px-3 py-1.5 text-[11px] shadow-lg">
+      <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+      <span id="kpiBaysMobile" class="font-bold text-emerald-400">0/1,320 Bay</span>
+      <span class="text-slate-600">|</span>
+      <span id="kpiTypesMobile" class="font-bold text-amber-300">🟧0 🟦0</span>
+    </div>
+    <div class="hidden md:flex flex-col gap-1 bg-slate-900/90 backdrop-blur-sm border border-slate-700/80 rounded-2xl px-3.5 py-2.5 text-[11px] text-slate-200 shadow-xl">
+      <div class="font-bold text-white flex items-center justify-between gap-4">
+        <span>กติกาจัดวาง — 3 ชั้น × 4 Bay (1,320 Bay)</span>
+        <span class="text-[10px] font-mono text-emerald-400">Cloud V5 Sync</span>
+      </div>
+      <div class="flex items-center gap-2"><span class="w-3 h-3 rounded-sm bg-amber-400 border border-amber-700 inline-block"></span> ชั้นที่ 2 &amp; ชั้นที่ 3: เฉพาะสินค้าแบบพาเลท (880 Bay)</div>
+      <div class="flex items-center gap-2"><span class="w-3 h-3 rounded-full bg-sky-500 border border-sky-200 inline-block"></span> ชั้นพื้น (ชั้นที่ 1): เฉพาะสินค้าชนิดถัง / TANK (440 Bay)</div>
+      <div class="flex items-center gap-2"><span class="w-3 h-3 rounded-sm bg-purple-500 border border-amber-400 inline-block"></span> จุดพักงาน (STAGING): พักสินค้าชั่วคราว (ว่างเริ่มต้น)</div>
+      <div class="text-slate-400 mt-0.5 text-[10px]">ลากเพื่อเลื่อนผัง • ลูกกลิ้ง/2 นิ้วเพื่อซูม • แตะ Rack เพื่อวางสินค้าลง Bay</div>
+    </div>
+  </div>
+
+  <!-- ==================== HOVER TOOLTIP ==================== -->
+  <div id="hoverTooltip" class="hidden fixed z-25 pointer-events-none bg-slate-900/95 border border-slate-600 text-white rounded-xl px-3 py-1.5 text-xs shadow-xl"></div>
+
+  <!-- ==================== DATALIST FOR CUSTOMER AUTOCOMPLETE ==================== -->
+  <datalist id="customerSuggestList"></datalist>
+
+  <!-- ==================== MODAL 1: RACK INSPECTOR (3 LEVELS x 4 BAYS) ==================== -->
+  <div id="rackModal" class="hidden fixed inset-0 z-40 modal-backdrop flex items-center justify-center p-2 sm:p-4">
+    <div class="bg-white text-slate-800 rounded-3xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden animate-pop">
+      <div class="bg-slate-900 text-white px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span id="rackModalBadge" class="bg-orange-500 text-slate-950 font-extrabold text-sm px-3 py-1 rounded-xl shrink-0">A1</span>
+          <div class="min-w-0">
+            <h2 id="rackModalTitle" class="text-base sm:text-lg font-extrabold truncate">Rack A1</h2>
+            <p id="rackModalSub" class="text-xs text-slate-300 truncate">ใช้งาน 0 / 12 Bay</p>
+          </div>
+        </div>
+        <button id="btnCloseRackModal" type="button" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-lg flex items-center justify-center transition">✕</button>
+      </div>
+      <div id="rackModalBody" class="p-3 sm:p-5 overflow-y-auto custom-scroll space-y-4 bg-slate-100"></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 2: BAY DETAIL ==================== -->
+  <div id="bayDetailModal" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-3">
+    <div class="bg-white text-slate-800 rounded-3xl shadow-2xl w-full max-w-md overflow-hidden animate-pop">
+      <div class="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div id="bayDetailLoc" class="text-xs font-semibold text-amber-400 truncate">Rack A1 • ชั้นที่ 3 • Bay 1</div>
+          <h3 id="bayDetailTitle" class="text-base font-extrabold truncate">รายละเอียดสินค้าใน Bay</h3>
+        </div>
+        <button id="btnCloseBayDetail" type="button" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold shrink-0">✕</button>
+      </div>
+      <div id="bayDetailBody" class="p-5 space-y-4 bg-slate-50"></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 3: ADD / EDIT BAY (CUSTOMER + PART NO.) ==================== -->
+  <div id="bayFormModal" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-3">
+    <div class="bg-white text-slate-800 rounded-3xl shadow-2xl w-full max-w-md max-h-[92vh] flex flex-col overflow-hidden animate-pop">
+      <div class="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
+        <div class="min-w-0">
+          <h3 id="bayFormTitle" class="text-base font-extrabold truncate">+ วางสินค้าลง Bay</h3>
+          <p id="bayFormSub" class="text-xs text-amber-400 truncate">Rack A1 • ชั้นที่ 3 • Bay 1</p>
+        </div>
+        <button id="btnCloseBayForm" type="button" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold shrink-0">✕</button>
+      </div>
+      <div class="p-5 overflow-y-auto custom-scroll space-y-3.5">
+        <div id="bayFormRuleNote" class="rounded-2xl px-3.5 py-2.5 text-xs font-bold border"></div>
+
+        <!-- Pull from Staging Banner -->
+        <div id="pullFromStagingBanner" class="hidden bg-purple-50 border-2 border-purple-200 rounded-2xl p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-purple-900">📦 ดึงจากจุดพักงานได้</span>
+            <button id="btnToggleStagingPicker" type="button"
+              class="bg-purple-600 hover:bg-purple-700 text-white rounded-xl px-3 py-1.5 text-xs font-extrabold shadow shrink-0 transition">
+              📥 เลือกจากจุดพักงาน
+            </button>
+          </div>
+          <div id="stagingPickerList" class="hidden space-y-1.5 pt-2 border-t border-purple-200 max-h-44 overflow-y-auto custom-scroll"></div>
+        </div>
+
+        <form id="bayForm" class="space-y-3.5">
+          <div id="fTypeWrap" class="hidden">
+            <label class="block text-xs font-bold text-slate-600 mb-1">ชนิดบรรจุภัณฑ์ *</label>
+            <select id="fItemType" class="w-full bg-slate-50 border border-slate-300 focus:border-blue-500 rounded-xl px-3 py-2 text-sm font-bold">
+              <option value="PALLET">🟧 พาเลท (PALLET — วางชั้น 2–3)</option>
+              <option value="DRUM">🟦 ถัง / TANK (DRUM — วางชั้นพื้น)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">CUSTOMER (ลูกค้า) *</label>
+            <input id="fCustomer" type="text" list="customerSuggestList" required placeholder="เช่น KUBOTA, NTN, OGUSU..."
+              class="w-full bg-slate-50 border border-slate-300 focus:border-blue-500 rounded-xl px-3 py-2 text-sm font-semibold focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">PART NO. *</label>
+            <div class="flex gap-2">
+              <input id="fPartNo" type="text" required placeholder="เช่น 1WAB1-16521 หรือสแกนบาร์โค้ด"
+                class="flex-1 bg-slate-50 border border-slate-300 focus:border-blue-500 rounded-xl px-3 py-2 text-sm font-semibold focus:outline-none" />
+              <button type="button" id="btnScanFormPart"
+                class="bg-slate-800 hover:bg-slate-700 text-amber-300 rounded-xl px-3 py-2 text-xs font-bold shrink-0">📷 สแกน</button>
+            </div>
+          </div>
+          <div id="bayFormError" class="hidden bg-rose-50 border border-rose-300 text-rose-700 rounded-xl px-3 py-2 text-xs font-semibold"></div>
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" id="btnCancelBayForm" class="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-sm font-bold">ยกเลิก</button>
+            <button type="submit" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold shadow">บันทึกข้อมูล</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 4: MOVE / SWAP BAY ==================== -->
+  <div id="moveModal" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-3">
+    <div class="bg-white text-slate-800 rounded-3xl shadow-2xl w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden animate-pop">
+      <div class="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
+        <div class="min-w-0">
+          <h3 id="moveModalTitle" class="text-base font-extrabold truncate">⇄ ย้ายตำแหน่งสินค้า</h3>
+          <p id="moveModalSource" class="text-xs text-sky-300 truncate">ต้นทาง: Rack A1</p>
+        </div>
+        <button id="btnCloseMove" type="button" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold shrink-0">✕</button>
+      </div>
+      <div class="p-5 overflow-y-auto custom-scroll space-y-4">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">1. Row (A–J)</label>
+            <select id="moveRow" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">2. Rack (1–11)</label>
+            <select id="moveRackNum" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold"></select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">3. ชั้น</label>
+            <select id="moveLevel" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold">
+              <option value="L3">ชั้นที่ 3 (พาเลท)</option>
+              <option value="L2">ชั้นที่ 2 (พาเลท)</option>
+              <option value="L1">ชั้นพื้น / ชั้นที่ 1 (ถัง/TANK)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">4. Bay (1–4)</label>
+            <select id="moveBayPos" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold">
+              <option value="B1">Bay 1</option>
+              <option value="B2">Bay 2</option>
+              <option value="B3">Bay 3</option>
+              <option value="B4">Bay 4</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="moveStatusBox" class="rounded-2xl p-3.5 text-xs border"></div>
+
+        <label id="moveSwapWrap" class="hidden flex items-center gap-2.5 bg-amber-50 border border-amber-300 rounded-2xl p-3 cursor-pointer">
+          <input id="moveSwapCheck" type="checkbox" class="w-4 h-4 accent-amber-600 rounded" />
+          <span class="text-xs font-bold text-amber-900">สลับตำแหน่งทั้ง 2 Bay (Swap)</span>
+        </label>
+
+        <div id="moveStagingBox" class="bg-purple-50 border-2 border-purple-300 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div>
+            <div class="text-xs font-extrabold text-purple-900">ยังไม่มี Bay ว่าง?</div>
+            <div class="text-[11px] text-purple-700">พักสินค้าไว้ในโซนจุดพักงาน (STAGING) ชั่วคราวก่อนได้</div>
+          </div>
+          <button type="button" id="btnMoveToStaging"
+            class="bg-purple-600 hover:bg-purple-700 text-white rounded-xl px-3.5 py-2 text-xs font-extrabold shadow shrink-0 transition">
+            📦 ส่งเข้าจุดพักงาน
+          </button>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-1">
+          <button id="btnCancelMove" type="button" class="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-sm font-bold">ยกเลิก</button>
+          <button id="btnConfirmMove" type="button" disabled class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-sm font-extrabold shadow">ยืนยันย้าย</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 5: STAGING ZONE ==================== -->
+  <div id="stagingModal" class="hidden fixed inset-0 z-40 modal-backdrop flex items-center justify-center p-2 sm:p-4">
+    <div class="bg-white text-slate-800 rounded-3xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden animate-pop">
+      <div class="bg-purple-900 text-white px-5 py-4 flex items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base sm:text-lg font-extrabold flex items-center gap-2">📦 จุดพักงาน (STAGING ZONE)</h2>
+          <p id="stagingModalSub" class="text-xs text-purple-200">พื้นที่พักสินค้าชั่วคราว</p>
+        </div>
+        <button id="btnCloseStaging" type="button" class="w-9 h-9 rounded-xl bg-purple-800 hover:bg-purple-700 font-bold text-lg">✕</button>
+      </div>
+      <div class="p-4 sm:p-5 overflow-y-auto custom-scroll space-y-3 bg-slate-50">
+        <div class="flex flex-col gap-2">
+          <div class="flex flex-col sm:flex-row sm:items-center gap-2">
+            <input id="stagingSearchInput" type="text" autocomplete="off" placeholder="ค้นหา Part No. หรือ Customer ในจุดพักงาน..."
+              class="flex-1 bg-white border border-purple-200 focus:border-purple-500 rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 focus:outline-none" />
+            <div class="flex items-center gap-1.5">
+              <select id="stagingCustomerFilter" class="bg-white border border-purple-200 rounded-xl px-2.5 py-2 text-xs font-bold text-slate-800">
+                <option value="ALL">ลูกค้าทั้งหมด</option>
+              </select>
+              <select id="stagingTypeFilter" class="bg-white border border-purple-200 rounded-xl px-2.5 py-2 text-xs font-bold text-slate-800">
+                <option value="ALL">ทุกชนิด</option>
+                <option value="PALLET">🟧 พาเลท</option>
+                <option value="DRUM">🟦 ถัง/TANK</option>
+              </select>
+            </div>
+          </div>
+          <div class="flex items-center justify-end gap-1.5 flex-wrap">
+            <button id="btnClearStagingAll" type="button" class="bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white rounded-xl px-3 py-2 text-xs font-extrabold shadow transition">
+              🗑️ ล้างจุดพักงาน
+            </button>
+            <button id="btnAddStagingItem" type="button" class="bg-purple-600 hover:bg-purple-700 text-white rounded-xl px-3.5 py-2 text-xs font-extrabold shadow">
+              + รับเข้าจุดพักงาน
+            </button>
+          </div>
+        </div>
+        <div id="stagingList" class="space-y-2.5"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 6: IMPORT .XLSX / .CSV / .PDF ==================== -->
+  <div id="xlsxModal" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-2 sm:p-4">
+    <div class="bg-white text-slate-800 rounded-3xl shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden animate-pop">
+      <div class="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between gap-2">
+        <div>
+          <h3 class="text-base font-extrabold">📊 นำเข้าไฟล์โจทย์จัดวางหลายไฟล์ (.pdf / .xlsx / .csv)</h3>
+          <p class="text-xs text-amber-300">เลือกพร้อมกันได้หลายไฟล์ (เช่น 01–09.pdf) ระบบอ่านแยกคอลัมน์และรวมยอด Bay อัตโนมัติ</p>
+        </div>
+        <button id="btnCloseXlsx" type="button" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold">✕</button>
+      </div>
+      <div class="p-4 sm:p-5 overflow-y-auto custom-scroll space-y-4 bg-slate-50">
+        <!-- Multi-File Drop Zone & Picker -->
+        <div id="xlsxDropZone" class="bg-white border-2 border-dashed border-amber-400 hover:border-amber-500 rounded-2xl p-4 text-center space-y-2 transition">
+          <div class="text-sm font-extrabold text-slate-800">ลากไฟล์มาวางที่นี่ หรือเลือกหลายไฟล์พร้อมกัน (.pdf, .xlsx, .xls, .csv)</div>
+          <div class="text-[11px] text-slate-500">กดเลือกเพิ่มทีละรอบได้ ไฟล์ใหม่จะถูกต่อท้ายชุดเดิมโดยไม่ลบไฟล์ที่เลือกไว้แล้ว</div>
+          <div class="flex items-center justify-center gap-2 flex-wrap pt-1">
+            <label class="cursor-pointer bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl px-4 py-2 text-xs font-extrabold shadow transition">
+              📂 เลือกหลายไฟล์พร้อมกัน
+              <input id="xlsxFileInput" type="file" accept=".xlsx,.xls,.csv,.pdf" multiple class="hidden" />
+            </label>
+            <button id="btnModalDownloadTemplate" type="button" class="bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-xl px-3.5 py-2 text-xs font-bold">
+              📥 ดาวน์โหลดเทมเพลต .xlsx
+            </button>
+          </div>
+          <div id="xlsxFileStatus" class="text-xs text-slate-500">ยังไม่ได้เลือกไฟล์</div>
+        </div>
+
+        <!-- Multi-File Queue & Column Mapping Section -->
+        <div id="xlsxMappingSection" class="hidden space-y-3">
+          <!-- Uploaded Files Queue -->
+          <div class="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div id="xlsxFilesCountLabel" class="text-xs font-extrabold text-slate-800">รายการไฟล์ที่เลือก (0 ไฟล์)</div>
+              <button id="btnClearImportFiles" type="button" class="text-[11px] font-bold text-rose-600 hover:underline">
+                🗑️ ล้างรายการไฟล์ทั้งหมด
+              </button>
+            </div>
+            <div id="xlsxFilesList" class="flex flex-wrap gap-2 max-h-36 overflow-y-auto custom-scroll"></div>
+          </div>
+
+          <!-- Per-File Column Mapping (Collapsible / Select File to Adjust) -->
+          <div class="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div id="xlsxMappingFileTitle" class="text-xs font-extrabold text-slate-700 truncate">⚙️ จับคู่คอลัมน์อัตโนมัติ (แตะชื่อไฟล์ด้านบนเพื่อปรับคอลัมน์ของไฟล์นั้น)</div>
+              <button id="xlsxMappingToggleBtn" type="button" class="text-[11px] font-bold text-blue-600 hover:underline shrink-0">
+                ซ่อน/แสดงคอลัมน์
+              </button>
+            </div>
+            <div id="xlsxMappingControls" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+              <div>
+                <label class="block font-bold text-slate-500 mb-1">CUSTOMER *</label>
+                <select id="mapColCustomer" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5 font-bold"></select>
+              </div>
+              <div>
+                <label class="block font-bold text-slate-500 mb-1">PART NO. *</label>
+                <select id="mapColPart" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5 font-bold"></select>
+              </div>
+              <div>
+                <label class="block font-bold text-slate-500 mb-1">ชนิด (PALLET/TANK)</label>
+                <select id="mapColType" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5 font-bold"></select>
+              </div>
+              <div>
+                <label class="block font-bold text-slate-500 mb-1">จำนวน (Q'TY)</label>
+                <select id="mapColQty" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5 font-bold"></select>
+              </div>
+              <div>
+                <label class="block font-bold text-slate-500 mb-1">PKG / SET (หาร)</label>
+                <select id="mapColPkgPerSet" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5 font-bold"></select>
+              </div>
+              <div>
+                <label class="block font-bold text-slate-500 mb-1">BAY / SET (คูณ)</label>
+                <select id="mapColBayPerSet" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5 font-bold"></select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Combined Capacity Summary -->
+          <div id="xlsxCapacitySummary" class="rounded-2xl p-3.5 text-xs border"></div>
+
+          <!-- Import Options -->
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl p-3 text-xs font-bold text-slate-700">
+            <div class="flex flex-wrap gap-4">
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input id="chkImportAppend" type="checkbox" class="w-4 h-4 accent-emerald-600 rounded" />
+                <span>เพิ่มต่อจากโจทย์เดิม (ไม่ทับของเก่า)</span>
+              </label>
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input id="chkImportToStaging" type="checkbox" class="w-4 h-4 accent-purple-600 rounded" />
+                <span>ส่งเข้าจุดพักงาน (STAGING) ด้วย</span>
+              </label>
+            </div>
+            <select id="xlsxPreviewFilterFile" class="bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1 text-[11px] font-bold text-slate-700 max-w-[210px]">
+              <option value="ALL">ดูตัวอย่าง: ทุกไฟล์รวมกัน</option>
+            </select>
+          </div>
+
+          <!-- Preview Table -->
+          <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+            <div class="max-h-60 overflow-y-auto custom-scroll">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-800 text-white sticky top-0">
+                  <tr>
+                    <th class="px-2.5 py-2">#</th>
+                    <th class="px-2.5 py-2">ไฟล์</th>
+                    <th class="px-2.5 py-2">CUSTOMER</th>
+                    <th class="px-2.5 py-2">PART NO.</th>
+                    <th class="px-2.5 py-2">ชนิด</th>
+                    <th class="px-2.5 py-2 text-right">Q'TY</th>
+                    <th class="px-2.5 py-2 text-right">ใช้ (Bay)</th>
+                  </tr>
+                </thead>
+                <tbody id="xlsxPreviewTbody" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="flex justify-end gap-2">
+            <button id="btnCancelXlsx" type="button" class="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-sm font-bold">ยกเลิก</button>
+            <button id="btnConfirmImportXlsx" type="button" disabled class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-sm font-extrabold shadow">
+              ✅ นำเข้าสู่โจทย์จัดวาง
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 7: CLOUD SYNC SETTINGS ==================== -->
+  <div id="cloudModal" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-3">
+    <div class="bg-white text-slate-800 rounded-3xl shadow-2xl w-full max-w-xl max-h-[92vh] flex flex-col overflow-hidden animate-pop">
+      <div class="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-extrabold">☁️ Google Sheets Cloud Sync (V5)</h3>
+          <p class="text-xs text-emerald-300">ซิงก์ตำแหน่งจัดวางบน Rack และจุดพักงานเรียลไทม์ทุกเครื่อง</p>
+        </div>
+        <button id="btnCloseCloud" type="button" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold">✕</button>
+      </div>
+      <div class="p-5 overflow-y-auto custom-scroll space-y-4 text-sm">
+        <div class="flex items-center justify-between bg-slate-100 border border-slate-200 rounded-2xl p-3">
+          <div>
+            <div class="text-xs font-extrabold text-slate-800">สถานะเชื่อมต่อ Cloud (Online / Offline)</div>
+            <div class="text-[11px] text-slate-500">ซิงก์อัตโนมัติทุก 15 วินาที และเมื่อสลับกลับมาเปิดหน้าจอมือถือ</div>
+          </div>
+          <label class="inline-flex items-center cursor-pointer">
+            <input id="cloudEnabledToggle" type="checkbox" class="sr-only peer" />
+            <div class="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all relative peer-checked:bg-emerald-500"></div>
+          </label>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Google Apps Script Web App URL (/exec)</label>
+          <input id="cloudUrlInput" type="url" placeholder="https://script.google.com/macros/s/.../exec"
+            class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-mono focus:outline-none focus:border-blue-500" />
+          <div class="flex justify-end mt-1.5">
+            <button id="btnResetDefaultUrl" type="button" class="text-[11px] font-bold text-blue-600 hover:underline">
+              ↺ คืนค่าลิงก์เริ่มต้นของระบบ (Default URL)
+            </button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          <button id="btnSaveCloudCfg" type="button" class="bg-slate-900 hover:bg-slate-800 text-white rounded-xl px-3.5 py-2 text-xs font-bold">💾 บันทึกการตั้งค่า</button>
+          <button id="btnPingCloud" type="button" class="bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl px-3.5 py-2 text-xs font-bold">📡 ทดสอบ (Ping)</button>
+          <button id="btnCloudPull" type="button" class="bg-sky-600 hover:bg-sky-700 text-white rounded-xl px-3.5 py-2 text-xs font-bold">⬇️ ดึงจาก Cloud</button>
+          <button id="btnCloudPush" type="button" class="bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl px-3.5 py-2 text-xs font-bold">⬆️ ส่งทั้งคลังขึ้น Cloud</button>
+          <button id="btnCloudClearAll" type="button" class="bg-rose-100 hover:bg-rose-200 text-rose-700 rounded-xl px-3 py-2 text-xs font-bold ml-auto">🗑️ ล้างสต็อกทั้งหมด</button>
+        </div>
+
+        <div class="text-xs bg-slate-100 border border-slate-200 rounded-2xl p-3 space-y-1 text-slate-700">
+          <div id="cloudStatusLine" class="font-bold">สถานะ: กำลังตรวจสอบการเชื่อมต่อ...</div>
+          <div id="cloudPingLine" class="text-[11px] text-indigo-700 hidden"></div>
+          <div id="cloudLastSyncLine" class="text-[11px] text-slate-500">ซิงก์ล่าสุด: ยังไม่ได้ซิงก์</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 8: BARCODE / QR SCANNER ==================== -->
+  <div id="scannerModal" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-3">
+    <div class="bg-white text-slate-800 rounded-3xl shadow-2xl w-full max-w-md overflow-hidden animate-pop">
+      <div class="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
+        <h3 class="text-base font-extrabold">📷 สแกนบาร์โค้ด / QR Code</h3>
+        <button id="btnCloseScanner" type="button" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold">✕</button>
+      </div>
+      <div class="p-4 space-y-3">
+        <div id="qrReader" class="w-full min-h-[240px] bg-slate-950 rounded-2xl overflow-hidden flex items-center justify-center text-slate-400 text-xs">
+          กำลังเตรียมกล้อง...
+        </div>
+        <p id="scannerMsg" class="text-xs text-center text-slate-500">เล็งกล้องไปที่บาร์โค้ดหรือ QR Code ของ Part No.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 9: VICTORY MODAL ==================== -->
+  <div id="victoryModal" class="hidden fixed inset-0 z-[65] modal-backdrop flex items-center justify-center p-3">
+    <div class="bg-white text-slate-800 rounded-3xl shadow-2xl w-full max-w-md overflow-hidden animate-pop text-center">
+      <div class="bg-gradient-to-br from-emerald-500 to-teal-600 text-white p-6 space-y-2">
+        <div class="text-5xl">🏆</div>
+        <h3 class="text-xl font-extrabold">ภารกิจจัดวางสำเร็จ!</h3>
+        <p id="victorySub" class="text-xs text-emerald-50 font-semibold">วางสินค้าครบทุก Part No. เรียบร้อยแล้ว</p>
+      </div>
+      <div class="p-5 space-y-3">
+        <div id="victoryStats" class="bg-slate-100 rounded-2xl p-3.5 text-xs font-bold text-slate-700 space-y-1"></div>
+        <button id="btnCloseVictory" type="button" class="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-extrabold">
+          เยี่ยมมาก! ปิดหน้าต่าง
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 10: CUSTOM CONFIRMATION DIALOG ==================== -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-[60] modal-backdrop flex items-center justify-center p-3">
+    <div class="bg-white text-slate-800 rounded-3xl shadow-2xl w-full max-w-sm overflow-hidden animate-pop">
+      <div class="p-5 space-y-3">
+        <h3 id="confirmTitle" class="text-base font-extrabold text-slate-900">ยืนยันการทำรายการ</h3>
+        <p id="confirmMessage" class="text-sm text-slate-600 leading-relaxed whitespace-pre-line"></p>
+        <div class="flex justify-end gap-2 pt-2">
+          <button id="btnConfirmCancel" type="button" class="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-sm font-bold">ยกเลิก</button>
+          <button id="btnConfirmOk" type="button" class="px-5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-extrabold shadow">ยืนยัน</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== TOAST NOTIFICATION CONTAINER ==================== -->
+  <div id="toastContainer" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-[70] flex flex-col items-center gap-2 pointer-events-none px-3 w-full max-w-md"></div>
+
+  <script>
+    /*************************************************************************
+     * 1. CONFIGURATION, STORAGE SCHEMA & SLOTTING RULES
+     *************************************************************************/
+    if (typeof pdfjsLib !== 'undefined' && pdfjsLib.GlobalWorkerOptions) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    const DEFAULT_CLOUD_URL = "https://script.google.com/macros/s/AKfycbxJQjslMGJP4ZuDEV3y93SxulHXrpnR42j3AXqg1u3OIE7W6E01i27gmlD4E4pRXRE/exec";
+    const CLOUD_CFG_KEY = "EFT_WH_CLOUD_CFG_SLOTTING_V9";
+    const LOCAL_INV_KEY = "EFT_WH_INV_CACHE_SLOTTING_V9";
+    const MISSION_STORAGE_KEY = "EFT_WH_MISSION_SLOTTING_V9";
+    const AUTO_POLL_MS = 15000;
+
+    // 10 Rows (A-J) x 11 Racks/Row = 110 Racks; 3 Levels x 4 Bays = 12 Bays/Rack = 1,320 Bays
+    const ROW_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
+    const RACKS_PER_ROW = 11;
+    const LEVELS = [
+      { code: 'L3', name: 'ชั้นที่ 3', allowedType: 'PALLET', typeLabel: 'พาเลท (PALLET)' },
+      { code: 'L2', name: 'ชั้นที่ 2', allowedType: 'PALLET', typeLabel: 'พาเลท (PALLET)' },
+      { code: 'L1', name: 'ชั้นพื้น (ชั้นที่ 1)', allowedType: 'DRUM', typeLabel: 'ถัง / TANK' }
+    ];
+    const BAY_POSITIONS = [
+      { pos: 'B1', label: 'Bay 1' },
+      { pos: 'B2', label: 'Bay 2' },
+      { pos: 'B3', label: 'Bay 3' },
+      { pos: 'B4', label: 'Bay 4' }
+    ];
+
+    const ALL_RACK_SLOTS = [];
+    LEVELS.forEach(lv => {
+      BAY_POSITIONS.forEach(bp => ALL_RACK_SLOTS.push({ level: lv.code, pos: bp.pos }));
+    });
+    const TOTAL_RACK_BAYS = ROW_LETTERS.length * RACKS_PER_ROW * ALL_RACK_SLOTS.length; // 1,320
+    const MAX_PALLET_BAYS = ROW_LETTERS.length * RACKS_PER_ROW * 2 * BAY_POSITIONS.length; // 880
+    const MAX_DRUM_BAYS   = ROW_LETTERS.length * RACKS_PER_ROW * 1 * BAY_POSITIONS.length; // 440
+
+    // Runtime State (Staging starts EMPTY; Mission starts empty until imported)
+    let inventory = {}; // { [slotKey]: { customer, partNo, itemType: 'PALLET'|'DRUM', updatedAt } }
+    let missionItems = []; // [{ id, customer, partNo, itemType, requiredBays, qty, pkgPerSet, bayPerSet, sourceGroup }]
+    let activeMissionItemId = null;
+    let victoryShownForHash = '';
+
+    let cloudConfig = { url: DEFAULT_CLOUD_URL, enabled: true };
+    let syncState = {
+      status: 'syncing',
+      lastSyncAt: null,
+      lastError: '',
+      isPulling: false,
+      isWriting: false,
+      lastFocusPullMs: 0
+    };
+
+    let selectedRackId = null;
+    let activeBayKey = null;
+    let hoveredEntity = null;
+    let highlightedRacks = new Set();
+    let highlightStaging = false;
+    let flashRackId = null;
+    let flashUntil = 0;
+
+    // Modal state holders
+    let bayFormState = { mode: 'add', slotKey: null, isStagingNew: false };
+    let moveState = { sourceSlotKey: null };
+    let importState = { files: [], activeFileId: null, previewFileFilter: 'ALL' };
+    let confirmCallback = null;
+    let html5QrScanner = null;
+    let scannerTarget = null; // 'search' | 'formPart'
+
+    /*************************************************************************
+     * 2. WORLD GEOMETRY & FACILITY DIMENSIONS (ROW A-J + GATE 1-4)
+     *************************************************************************/
+    const RACK_W = 2.85;
+    const RACK_D = 1.60;
+    const AISLE_GROUP = 4.0;
+    const BACK_TO_BACK_GAP = 0.0;
+
+    // ROW A single -> 4m -> B/C -> 4m -> D/E -> 4m -> F/G -> 4m -> H/I -> 4m -> J single
+    const ROW_LAYOUT_DEF = [
+      { letter: 'A', role: 'single-top' },
+      { letter: 'B', role: 'pair-top', aisleBefore: AISLE_GROUP },
+      { letter: 'C', role: 'pair-bottom', backToBack: true },
+      { letter: 'D', role: 'pair-top', aisleBefore: AISLE_GROUP },
+      { letter: 'E', role: 'pair-bottom', backToBack: true },
+      { letter: 'F', role: 'pair-top', aisleBefore: AISLE_GROUP },
+      { letter: 'G', role: 'pair-bottom', backToBack: true },
+      { letter: 'H', role: 'pair-top', aisleBefore: AISLE_GROUP },
+      { letter: 'I', role: 'pair-bottom', backToBack: true },
+      { letter: 'J', role: 'single-bottom', aisleBefore: AISLE_GROUP }
+    ];
+
+    const ROW_Y_MAP = {};
+    const HORIZONTAL_AISLES = [];
+    const BACK_TO_BACK_DIVIDERS = [];
+
+    let cursorY = 4.0; // Leaves Y = 0.0..4.0 as front walkway in front of OFFICE PACKING
+    ROW_LAYOUT_DEF.forEach((def, idx) => {
+      if (idx > 0) {
+        if (def.aisleBefore) {
+          HORIZONTAL_AISLES.push({ y: cursorY, d: def.aisleBefore });
+          cursorY += def.aisleBefore;
+        } else if (def.backToBack) {
+          BACK_TO_BACK_DIVIDERS.push(cursorY + BACK_TO_BACK_GAP / 2);
+          cursorY += BACK_TO_BACK_GAP;
+        }
+      }
+      ROW_Y_MAP[def.letter] = cursorY;
+      cursorY += RACK_D;
+    });
+
+    const racks = [];
+    const rackMap = {};
+
+    function getRackWorldX(bay1Based) {
+      if (bay1Based <= 4) return (bay1Based - 1) * RACK_W;
+      if (bay1Based <= 7) return 4 * RACK_W + AISLE_GROUP + (bay1Based - 5) * RACK_W;
+      return 4 * RACK_W + AISLE_GROUP + 3 * RACK_W + AISLE_GROUP + (bay1Based - 8) * RACK_W;
+    }
+
+    ROW_LETTERS.forEach(rowLetter => {
+      const wy = ROW_Y_MAP[rowLetter];
+      for (let num = 1; num <= RACKS_PER_ROW; num++) {
+        const id = `${rowLetter}${num}`;
+        const rack = { id, row: rowLetter, num, wx: getRackWorldX(num), wy, w: RACK_W - 0.08, d: RACK_D };
+        racks.push(rack);
+        rackMap[id] = rack;
+      }
+    });
+
+    const MAX_RACK_X = getRackWorldX(11) + RACK_W;
+    const MAX_RACK_Y = cursorY;
+    const WAREHOUSE_RIGHT_EDGE = MAX_RACK_X + 2.2;
+
+    const ZONE_LEFT_AISLE = { x: -4.0, y: 0.0, w: 4.0, d: 52.2 };
+    const ZONE_DOCK = { x: -15.4, y: -0.8, w: 11.4, d: 53.0 };
+
+    // 4 Equal-sized (3.4m) Shutter Gates aligned to your exact specification
+    const SHUTTER_GATES = [
+      { label: 'GATE 1', centerY: 2.5,                        width: 3.4, guideToX: 0.0 },
+      { label: 'GATE 2', centerY: ROW_Y_MAP['C'] + 1.8,       width: 3.4, guideToX: 0.0 },
+      { label: 'GATE 3', centerY: ROW_Y_MAP['G'] + 1.8,       width: 3.4, guideToX: 0.0 },
+      { label: 'GATE 4', centerY: ROW_Y_MAP['J'] + RACK_D / 2, width: 3.4, guideToX: 0.0 }
+    ];
+
+    const TOP_D = 6.6;
+    const TOP_Y = -6.8;
+    const ZONE_OFFICE_PACKING = { x: -15.4, y: TOP_Y, w: 15.4, d: TOP_D };
+    const ZONE_RESTROOM = { x: 0, y: TOP_Y, w: 8.55, d: TOP_D };
+    const RACK5_END_X = getRackWorldX(5) + RACK_W;
+    const RACK7_END_X = getRackWorldX(7) + RACK_W;
+    const RACK8_START_X = getRackWorldX(8);
+    const ZONE_STORE_FENCE = { x: 8.55, y: TOP_Y, w: RACK5_END_X - 8.55, d: TOP_D };
+    const ZONE_STORE_OFFICE = { x: RACK5_END_X, y: TOP_Y, w: RACK7_END_X - RACK5_END_X, d: TOP_D };
+    const ZONE_CREATE = { x: RACK8_START_X, y: TOP_Y, w: WAREHOUSE_RIGHT_EDGE - RACK8_START_X, d: TOP_D };
+
+    // Staging Zone below Row J
+    const ZONE_STAGING = { x: 0, y: 44.5, w: 15.4, d: 6.7 };
+
+    /*************************************************************************
+     * 3. CORE HELPERS & DATA NORMALIZATION
+     *************************************************************************/
+    function uid() {
+      return 'id_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+    }
+
+    function cleanStr(val) {
+      return val === null || val === undefined ? '' : String(val).trim();
+    }
+
+    function escapeHtml(str) {
+      return cleanStr(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function makeSlotKey(rackId, level, pos) {
+      return `${rackId}|${level}|${pos}`;
+    }
+
+    function parseSlotKey(slotKey) {
+      const parts = cleanStr(slotKey).split('|');
+      if (parts.length < 3) return { rackId: parts[0] || '', level: '', pos: '', isStaging: false };
+      return { rackId: parts[0], level: parts[1], pos: parts[2], isStaging: parts[0] === 'STAGING' };
+    }
+
+    function isValidRackSlotKey(slotKey) {
+      const p = parseSlotKey(slotKey);
+      if (p.isStaging) return false;
+      if (!rackMap[p.rackId]) return false;
+      const validLv = LEVELS.some(l => l.code === p.level);
+      const validPos = BAY_POSITIONS.some(b => b.pos === p.pos);
+      return validLv && validPos;
+    }
+
+    function getLevelMeta(levelCode) {
+      return LEVELS.find(l => l.code === levelCode) || null;
+    }
+
+    function getAllowedTypeForLevel(levelCode) {
+      if (levelCode === 'L1') return 'DRUM';
+      if (levelCode === 'L2' || levelCode === 'L3') return 'PALLET';
+      return null;
+    }
+
+    function normalizeItemType(raw, fallbackLevel = null) {
+      const t = cleanStr(raw).toUpperCase();
+      if (t.includes('TANK') || t.includes('DRUM') || t.includes('ถัง') || t.includes('MESH')) return 'DRUM';
+      if (t.includes('PALLET') || t.includes('พาเลท') || t.includes('เลท') || t.includes('PLT')) return 'PALLET';
+      if (fallbackLevel === 'L1') return 'DRUM';
+      return 'PALLET';
+    }
+
+    function getItemTypeLabel(itemType) {
+      return itemType === 'DRUM' ? '🟦 ถัง / TANK (ชั้นพื้น)' : '🟧 พาเลท (ชั้น 2–3)';
+    }
+
+    function getItemTypeShort(itemType) {
+      return itemType === 'DRUM' ? '🟦 ถัง/TANK' : '🟧 พาเลท';
+    }
+
+    function formatSlotLocation(slotKey) {
+      const p = parseSlotKey(slotKey);
+      if (p.isStaging) return `📦 จุดพักงาน (${p.pos})`;
+      const lv = getLevelMeta(p.level);
+      const bp = BAY_POSITIONS.find(b => b.pos === p.pos);
+      return `Rack ${p.rackId} • ${lv ? lv.name : p.level} • ${bp ? bp.label : p.pos}`;
+    }
+
+    function formatTimeHMS(dateObj) {
+      if (!dateObj) return '';
+      return dateObj.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    }
+
+    function makeMissionPartKey(customer, partNo, itemType) {
+      return `${cleanStr(customer).toUpperCase()}|${cleanStr(partNo).toUpperCase()}|${normalizeItemType(itemType)}`;
+    }
+
+    function normalizeBayEntry(slotKey, raw) {
+      if (!raw || typeof raw !== 'object') return null;
+      const parsed = parseSlotKey(slotKey);
+      let customer = '';
+      let partNo = '';
+      let itemType = '';
+      let updatedAt = '';
+
+      if (Array.isArray(raw.batches) && raw.batches.length > 0) {
+        const b = raw.batches[0];
+        customer = cleanStr(b.customer || b.lot || raw.customer);
+        partNo = cleanStr(b.partNo || raw.partNo);
+        itemType = cleanStr(b.itemType || b.dieMark || raw.itemType);
+        updatedAt = cleanStr(b.updatedAt || raw.updatedAt);
+      } else {
+        customer = cleanStr(raw.customer || raw.lot);
+        partNo = cleanStr(raw.partNo);
+        itemType = cleanStr(raw.itemType || raw.dieMark);
+        updatedAt = cleanStr(raw.updatedAt);
+      }
+
+      if (!customer && !partNo) return null;
+      const enforcedType = parsed.isStaging
+        ? normalizeItemType(itemType)
+        : (getAllowedTypeForLevel(parsed.level) || normalizeItemType(itemType, parsed.level));
+
+      return {
+        customer: customer || '-',
+        partNo: partNo || '-',
+        itemType: enforcedType,
+        updatedAt: updatedAt || new Date().toISOString()
+      };
+    }
+
+    function normalizeInventoryMap(rawObj) {
+      const out = {};
+      if (!rawObj || typeof rawObj !== 'object') return out;
+      Object.keys(rawObj).forEach(sk => {
+        const cleanSk = cleanStr(sk);
+        if (!cleanSk) return;
+        const parsed = parseSlotKey(cleanSk);
+        if (!parsed.isStaging && !isValidRackSlotKey(cleanSk)) return;
+        const entry = normalizeBayEntry(cleanSk, rawObj[sk]);
+        if (entry) out[cleanSk] = entry;
+      });
+      return out;
+    }
+
+    function buildInventoryFromCloudRows(rows) {
+      const grouped = {};
+      if (!Array.isArray(rows)) return grouped;
+      rows.forEach(r => {
+        const sk = cleanStr(r && r.slotKey);
+        if (!sk) return;
+        grouped[sk] = {
+          customer: cleanStr(r.lot || r.customer),
+          partNo: cleanStr(r.partNo),
+          itemType: cleanStr(r.dieMark || r.itemType),
+          updatedAt: cleanStr(r.updatedAt) || new Date().toISOString()
+        };
+      });
+      return normalizeInventoryMap(grouped);
+    }
+
+    // Encode Bay entry to Cloud V5 slot format
+    function toCloudSlotPayload(slotKey, entry) {
+      if (!entry) return null;
+      return {
+        partNo: entry.partNo,
+        batches: [{
+          id: slotKey,
+          batchId: slotKey,
+          itemId: slotKey,
+          partNo: entry.partNo,
+          lot: entry.customer,
+          dieMark: entry.itemType,
+          qty: 1,
+          updatedAt: entry.updatedAt || new Date().toISOString()
+        }]
+      };
+    }
+
+    function toCloudInventoryPayload() {
+      const out = {};
+      Object.keys(inventory).forEach(sk => {
+        out[sk] = toCloudSlotPayload(sk, inventory[sk]);
+      });
+      return out;
+    }
+
+    function getStagingEntries() {
+      return Object.keys(inventory)
+        .filter(k => k.startsWith('STAGING|'))
+        .sort((a, b) => (parseInt(a.replace(/\D/g, ''), 10) || 0) - (parseInt(b.replace(/\D/g, ''), 10) || 0))
+        .map(slotKey => ({ slotKey, entry: inventory[slotKey] }));
+    }
+
+    function nextStagingSlotKey() {
+      let n = 1;
+      while (inventory[`STAGING|STG|S${n}`]) n++;
+      return `STAGING|STG|S${n}`;
+    }
+
+    function getRackStats(rackId) {
+      let occupied = 0;
+      let pallets = 0;
+      let drums = 0;
+      ALL_RACK_SLOTS.forEach(s => {
+        const e = inventory[makeSlotKey(rackId, s.level, s.pos)];
+        if (e) {
+          occupied++;
+          if (e.itemType === 'DRUM') drums++;
+          else pallets++;
+        }
+      });
+      return { occupied, totalBays: ALL_RACK_SLOTS.length, pallets, drums };
+    }
+
+    function countPlacedOnRacksForMission(item) {
+      const targetKey = makeMissionPartKey(item.customer, item.partNo, item.itemType);
+      let count = 0;
+      Object.keys(inventory).forEach(sk => {
+        if (sk.startsWith('STAGING|')) return;
+        const e = inventory[sk];
+        if (!e) return;
+        if (makeMissionPartKey(e.customer, e.partNo, e.itemType) === targetKey) count++;
+      });
+      return count;
+    }
+
+    function updateCustomerSuggestions() {
+      const set = new Set();
+      Object.values(inventory).forEach(e => { if (e && e.customer && e.customer !== '-') set.add(e.customer); });
+      missionItems.forEach(m => { if (m && m.customer) set.add(m.customer); });
+      const dl = document.getElementById('customerSuggestList');
+      dl.innerHTML = Array.from(set).sort().map(c => `<option value="${escapeHtml(c)}"></option>`).join('');
+    }
+
+    /*************************************************************************
+     * 4. LOCAL STORAGE & GOOGLE APPS SCRIPT CLOUD SYNC (V5 CORS-SAFE)
+     *************************************************************************/
+    function loadLocalState() {
+      try {
+        const savedCfg = localStorage.getItem(CLOUD_CFG_KEY);
+        if (savedCfg) {
+          const parsed = JSON.parse(savedCfg);
+          cloudConfig = {
+            url: cleanStr(parsed.url) || DEFAULT_CLOUD_URL,
+            enabled: parsed.enabled !== undefined ? Boolean(parsed.enabled) : true
+          };
+        } else {
+          cloudConfig = { url: DEFAULT_CLOUD_URL, enabled: true };
+          localStorage.setItem(CLOUD_CFG_KEY, JSON.stringify(cloudConfig));
+        }
+      } catch (_) {
+        cloudConfig = { url: DEFAULT_CLOUD_URL, enabled: true };
+      }
+
+      try {
+        const cachedInv = localStorage.getItem(LOCAL_INV_KEY);
+        if (cachedInv) inventory = normalizeInventoryMap(JSON.parse(cachedInv));
+      } catch (_) {
+        inventory = {};
+      }
+
+      try {
+        const savedMission = localStorage.getItem(MISSION_STORAGE_KEY);
+        if (savedMission) {
+          const arr = JSON.parse(savedMission);
+          if (Array.isArray(arr)) missionItems = arr;
+        }
+      } catch (_) {
+        missionItems = [];
+      }
+    }
+
+    function saveLocalCache() {
+      try { localStorage.setItem(LOCAL_INV_KEY, JSON.stringify(inventory)); } catch (_) {}
+    }
+
+    function saveMissionCache() {
+      try { localStorage.setItem(MISSION_STORAGE_KEY, JSON.stringify(missionItems)); } catch (_) {}
+    }
+
+    function saveCloudConfig() {
+      try { localStorage.setItem(CLOUD_CFG_KEY, JSON.stringify(cloudConfig)); } catch (_) {}
+    }
+
+    function updateSyncUI() {
+      const dot = document.getElementById('syncDot');
+      const label = document.getElementById('syncLabel');
+      const timeText = document.getElementById('syncTimeText');
+      const quickIcon = document.getElementById('quickSyncIcon');
+      const statusLine = document.getElementById('cloudStatusLine');
+      const lastLine = document.getElementById('cloudLastSyncLine');
+
+      const busy = syncState.isPulling || syncState.isWriting;
+      if (quickIcon) quickIcon.classList.toggle('spin-icon', busy);
+
+      if (!cloudConfig.enabled || !cloudConfig.url) {
+        dot.className = 'w-2 h-2 rounded-full bg-slate-400';
+        label.className = 'text-slate-300';
+        label.textContent = '☁️ Offline';
+        timeText.textContent = '';
+        if (statusLine) statusLine.textContent = 'สถานะ: โหมด Offline (บันทึกเฉพาะในเครื่องนี้)';
+      } else if (busy) {
+        dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+        label.className = 'text-amber-300';
+        label.textContent = '⏳ กำลังซิงก์';
+      } else if (syncState.status === 'online') {
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        label.className = 'text-emerald-300';
+        label.textContent = '☁️ Online';
+        timeText.textContent = syncState.lastSyncAt ? `(${formatTimeHMS(syncState.lastSyncAt)})` : '';
+        if (statusLine) statusLine.textContent = 'สถานะ: เชื่อมต่อ Google Sheets สำเร็จ (Online)';
+      } else {
+        dot.className = 'w-2 h-2 rounded-full bg-rose-500';
+        label.className = 'text-rose-300';
+        label.textContent = '⚠️ ซิงก์ขัดข้อง';
+        if (statusLine) statusLine.textContent = `สถานะ: เชื่อมต่อไม่สำเร็จ (${syncState.lastError || 'ตรวจสอบสิทธิ์ Deploy เป็น Anyone'})`;
+      }
+
+      if (lastLine) {
+        lastLine.textContent = syncState.lastSyncAt ? `ซิงก์ล่าสุด: ${formatTimeHMS(syncState.lastSyncAt)}` : 'ซิงก์ล่าสุด: ยังไม่ได้ซิงก์';
+      }
+    }
+
+    function applyCloudResponse(data) {
+      if (!data || data.ok === false || data.status === 'error') {
+        throw new Error(data && (data.error || data.message) ? (data.error || data.message) : 'Invalid Cloud response');
+      }
+      if (data.inventory && typeof data.inventory === 'object') {
+        inventory = normalizeInventoryMap(data.inventory);
+      } else if (Array.isArray(data.rows)) {
+        inventory = buildInventoryFromCloudRows(data.rows);
+      }
+      saveLocalCache();
+      syncState.status = 'online';
+      syncState.lastSyncAt = new Date();
+      syncState.lastError = '';
+      refreshAllUI();
+    }
+
+    async function cloudPull(showToastOnSuccess = false) {
+      if (!cloudConfig.enabled || !cloudConfig.url) {
+        syncState.status = 'offline';
+        updateSyncUI();
+        return false;
+      }
+      if (syncState.isPulling || syncState.isWriting) return false;
+      syncState.isPulling = true;
+      updateSyncUI();
+      try {
+        const sep = cloudConfig.url.includes('?') ? '&' : '?';
+        const res = await fetch(`${cloudConfig.url}${sep}action=getAll&_t=${Date.now()}`, { method: 'GET', cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        applyCloudResponse(data);
+        if (showToastOnSuccess) showToast('ซิงก์ข้อมูลล่าสุดจาก Google Sheets เรียบร้อย', 'success');
+        return true;
+      } catch (err) {
+        syncState.status = 'error';
+        syncState.lastError = err && err.message ? err.message : String(err);
+        if (showToastOnSuccess) showToast('ดึงข้อมูล Cloud ไม่สำเร็จ: ' + syncState.lastError, 'error');
+        return false;
+      } finally {
+        syncState.isPulling = false;
+        updateSyncUI();
+      }
+    }
+
+    async function cloudPostPayload(payload) {
+      if (!cloudConfig.enabled || !cloudConfig.url) {
+        saveLocalCache();
+        refreshAllUI();
+        return true;
+      }
+      syncState.isWriting = true;
+      updateSyncUI();
+      try {
+        const res = await fetch(cloudConfig.url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        applyCloudResponse(data);
+        return true;
+      } catch (err) {
+        syncState.status = 'error';
+        syncState.lastError = err && err.message ? err.message : String(err);
+        saveLocalCache();
+        refreshAllUI();
+        showToast('บันทึกในเครื่องแล้ว แต่ส่งขึ้น Cloud ไม่สำเร็จ: ' + syncState.lastError, 'error');
+        return false;
+      } finally {
+        syncState.isWriting = false;
+        updateSyncUI();
+      }
+    }
+
+    async function syncSingleSlot(slotKey) {
+      const entry = inventory[slotKey] || null;
+      saveLocalCache();
+      refreshAllUI();
+      if (!entry) return cloudPostPayload({ action: 'deleteSlot', slotKey });
+      return cloudPostPayload({ action: 'upsertSlot', slotKey, slot: toCloudSlotPayload(slotKey, entry) });
+    }
+
+    async function syncMultipleSlots(slotKeys) {
+      const slots = {};
+      slotKeys.forEach(sk => { slots[sk] = toCloudSlotPayload(sk, inventory[sk] || null); });
+      saveLocalCache();
+      refreshAllUI();
+      return cloudPostPayload({ action: 'batchUpdate', slots });
+    }
+
+    async function syncEntireInventory() {
+      saveLocalCache();
+      refreshAllUI();
+      return cloudPostPayload({ action: 'syncAll', inventory: toCloudInventoryPayload() });
+    }
+
+    async function pingCloud() {
+      const pingLine = document.getElementById('cloudPingLine');
+      const urlToTest = cleanStr(document.getElementById('cloudUrlInput').value) || cloudConfig.url;
+      if (!urlToTest) { showToast('กรุณากรอกลิงก์ Web App (/exec) ก่อนทดสอบ', 'error'); return; }
+      pingLine.classList.remove('hidden');
+      pingLine.className = 'text-[11px] text-amber-700 font-bold';
+      pingLine.textContent = 'กำลังทดสอบเชื่อมต่อ (Ping)...';
+      const t0 = performance.now();
+      try {
+        const sep = urlToTest.includes('?') ? '&' : '?';
+        const res = await fetch(`${urlToTest}${sep}action=ping&_t=${Date.now()}`, { method: 'GET', cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const ms = Math.round(performance.now() - t0);
+        if (data && (data.ok || data.status === 'ok')) {
+          pingLine.className = 'text-[11px] text-emerald-700 font-bold';
+          pingLine.textContent = `✅ เชื่อมต่อสำเร็จ (${ms} ms) • Backend ${data.version || 'OK'}`;
+          showToast(`Ping สำเร็จ (${ms} ms)`, 'success');
+        } else {
+          throw new Error(data.error || 'Unexpected response');
+        }
+      } catch (err) {
+        pingLine.className = 'text-[11px] text-rose-700 font-bold';
+        pingLine.textContent = `❌ เชื่อมต่อไม่ได้: ${err.message || err}`;
+        showToast('Ping ไม่สำเร็จ ตรวจสอบสิทธิ์ Deploy เป็น Anyone', 'error');
+      }
+    }
+
+    /*************************************************************************
+     * 5. TOAST & CUSTOM CONFIRMATION DIALOG
+     *************************************************************************/
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const el = document.createElement('div');
+      const styles = {
+        success: 'bg-emerald-600 text-white border-emerald-400',
+        error: 'bg-rose-600 text-white border-rose-400',
+        warning: 'bg-amber-500 text-slate-950 border-amber-300',
+        info: 'bg-slate-900 text-white border-slate-700'
+      };
+      el.className = `pointer-events-auto border px-4 py-2.5 rounded-2xl shadow-2xl text-xs sm:text-sm font-bold animate-pop ${styles[type] || styles.info}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.25s ease';
+        setTimeout(() => el.remove(), 260);
+      }, 3000);
+    }
+
+    function openConfirm(title, message, onConfirm, okBtnText = 'ยืนยัน', okColorClass = 'bg-purple-600 hover:bg-purple-700') {
+      document.getElementById('confirmTitle').textContent = title;
+      document.getElementById('confirmMessage').textContent = message;
+      const okBtn = document.getElementById('btnConfirmOk');
+      okBtn.textContent = okBtnText;
+      okBtn.className = `px-5 py-2 rounded-xl text-white text-sm font-extrabold shadow ${okColorClass}`;
+      confirmCallback = onConfirm;
+      document.getElementById('confirmModal').classList.remove('hidden');
+    }
+
+    function closeConfirm() {
+      document.getElementById('confirmModal').classList.add('hidden');
+      confirmCallback = null;
+    }
+
+    /*************************************************************************
+     * 6. 2.5D ISOMETRIC RENDERER & CAMERA ENGINE (3 LEVELS x 4 BAYS)
+     *************************************************************************/
+    const canvas = document.getElementById('warehouseCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const camera = { x: 0, y: 0, zoom: 1, minZoom: 0.35, maxZoom: 3.4 };
+    let canvasW = window.innerWidth;
+    let canvasH = window.innerHeight;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    const ISO_TILE = 15.5;
+    const ISO_X_COS = Math.cos(Math.PI / 6);
+    const ISO_Y_SIN = Math.sin(Math.PI / 6);
+    const ISO_Z_SCALE = 15.5;
+
+    function worldToScreen(wx, wy, wz = 0) {
+      const ix = (wx - wy) * ISO_TILE * ISO_X_COS;
+      const iy = (wx + wy) * ISO_TILE * ISO_Y_SIN - wz * ISO_Z_SCALE;
+      return {
+        x: (ix - camera.x) * camera.zoom + canvasW / 2,
+        y: (iy - camera.y) * camera.zoom + canvasH / 2
+      };
+    }
+
+    function screenToWorldGround(sx, sy) {
+      const ix = (sx - canvasW / 2) / camera.zoom + camera.x;
+      const iy = (sy - canvasH / 2) / camera.zoom + camera.y;
+      const a = ix / (ISO_TILE * ISO_X_COS);
+      const b = iy / (ISO_TILE * ISO_Y_SIN);
+      return { wx: (a + b) / 2, wy: (b - a) / 2 };
+    }
+
+    function resetCamera() {
+      const cx = 13.0;
+      const cy = 20.5;
+      camera.x = (cx - cy) * ISO_TILE * ISO_X_COS;
+      camera.y = (cx + cy) * ISO_TILE * ISO_Y_SIN - 20;
+      const fitZoom = Math.min(canvasW / 1280, canvasH / 760);
+      camera.zoom = Math.max(0.48, Math.min(1.18, fitZoom * 0.96));
+    }
+
+    function focusWorldPoint(wx, wy, targetZoom = 1.45) {
+      camera.x = (wx - wy) * ISO_TILE * ISO_X_COS;
+      camera.y = (wx + wy) * ISO_TILE * ISO_Y_SIN - 20;
+      camera.zoom = Math.max(camera.minZoom, Math.min(camera.maxZoom, targetZoom));
+    }
+
+    function resizeCanvas() {
+      const container = document.getElementById('canvasContainer');
+      canvasW = container.clientWidth || window.innerWidth;
+      canvasH = container.clientHeight || window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(canvasW * dpr);
+      canvas.height = Math.floor(canvasH * dpr);
+      canvas.style.width = canvasW + 'px';
+      canvas.style.height = canvasH + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function drawIsoQuad(x, y, w, d, z, fill, stroke, lineWidth = 1) {
+      const p1 = worldToScreen(x, y, z);
+      const p2 = worldToScreen(x + w, y, z);
+      const p3 = worldToScreen(x + w, y + d, z);
+      const p4 = worldToScreen(x, y + d, z);
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.lineTo(p3.x, p3.y); ctx.lineTo(p4.x, p4.y);
+      ctx.closePath();
+      if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+      if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lineWidth; ctx.stroke(); }
+    }
+
+    function drawIsoBox(x, y, z, w, d, h, topColor, leftColor, rightColor, strokeColor = null, lw = 0.8) {
+      const p000 = worldToScreen(x, y, z);
+      const p100 = worldToScreen(x + w, y, z);
+      const p110 = worldToScreen(x + w, y + d, z);
+      const p010 = worldToScreen(x, y + d, z);
+      const p001 = worldToScreen(x, y, z + h);
+      const p101 = worldToScreen(x + w, y, z + h);
+      const p111 = worldToScreen(x + w, y + d, z + h);
+      const p011 = worldToScreen(x, y + d, z + h);
+
+      ctx.beginPath();
+      ctx.moveTo(p010.x, p010.y); ctx.lineTo(p110.x, p110.y); ctx.lineTo(p111.x, p111.y); ctx.lineTo(p011.x, p011.y);
+      ctx.closePath();
+      ctx.fillStyle = leftColor; ctx.fill();
+      if (strokeColor) { ctx.strokeStyle = strokeColor; ctx.lineWidth = lw; ctx.stroke(); }
+
+      ctx.beginPath();
+      ctx.moveTo(p100.x, p100.y); ctx.lineTo(p110.x, p110.y); ctx.lineTo(p111.x, p111.y); ctx.lineTo(p101.x, p101.y);
+      ctx.closePath();
+      ctx.fillStyle = rightColor; ctx.fill();
+      if (strokeColor) { ctx.strokeStyle = strokeColor; ctx.lineWidth = lw; ctx.stroke(); }
+
+      ctx.beginPath();
+      ctx.moveTo(p001.x, p001.y); ctx.lineTo(p101.x, p101.y); ctx.lineTo(p111.x, p111.y); ctx.lineTo(p011.x, p011.y);
+      ctx.closePath();
+      ctx.fillStyle = topColor; ctx.fill();
+      if (strokeColor) { ctx.strokeStyle = strokeColor; ctx.lineWidth = lw; ctx.stroke(); }
+    }
+
+    function drawIsoDrum(cx, cy, z, radius, height, bodyColor, topColor) {
+      const bot = worldToScreen(cx, cy, z);
+      const top = worldToScreen(cx, cy, z + height);
+      const rx = radius * ISO_TILE * camera.zoom * 1.05;
+      const ry = rx * 0.56;
+      if (rx < 1.2) return;
+
+      ctx.fillStyle = bodyColor;
+      ctx.beginPath();
+      ctx.ellipse(bot.x, bot.y, rx, ry, 0, 0, Math.PI);
+      ctx.lineTo(top.x - rx, top.y);
+      ctx.lineTo(top.x + rx, top.y);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+      ctx.lineWidth = Math.max(0.6, 0.8 * camera.zoom);
+      ctx.beginPath();
+      ctx.moveTo(top.x - rx, top.y); ctx.lineTo(bot.x - rx, bot.y);
+      ctx.moveTo(top.x + rx, top.y); ctx.lineTo(bot.x + rx, bot.y);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.ellipse(top.x, top.y, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fillStyle = topColor; ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+      ctx.lineWidth = Math.max(0.5, 0.7 * camera.zoom);
+      ctx.stroke();
+    }
+
+    function drawIsoLabel(wx, wy, wz, text, baseSize = 11, color = '#ffffff', bg = null) {
+      const p = worldToScreen(wx, wy, wz);
+      const fontSize = Math.max(8, Math.min(20, baseSize * Math.pow(camera.zoom, 0.75)));
+      ctx.save();
+      ctx.font = `800 ${fontSize}px 'Noto Sans Thai', 'Inter', sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      if (bg) {
+        const metrics = ctx.measureText(text);
+        const padX = fontSize * 0.45;
+        const padY = fontSize * 0.28;
+        const bw = metrics.width + padX * 2;
+        const bh = fontSize + padY * 2;
+        ctx.fillStyle = bg;
+        ctx.beginPath();
+        ctx.roundRect(p.x - bw / 2, p.y - bh / 2, bw, bh, 5);
+        ctx.fill();
+      }
+      ctx.fillStyle = color;
+      ctx.fillText(text, p.x, p.y);
+      ctx.restore();
+    }
+
+    function drawDashedIsoLine(x1, y1, x2, y2, z, color, lw = 1.5, dash = [6, 5]) {
+      const p1 = worldToScreen(x1, y1, z);
+      const p2 = worldToScreen(x2, y2, z);
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(1, lw * camera.zoom);
+      ctx.setLineDash(dash.map(v => v * Math.max(0.6, camera.zoom)));
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawWarehouseFloorAndAisles() {
+      drawIsoQuad(-16.2, -7.6, WAREHOUSE_RIGHT_EDGE + 17.0, 61.0, 0, '#1e293b', '#334155', 1.5);
+      drawIsoQuad(-0.4, 0.0, WAREHOUSE_RIGHT_EDGE + 0.4, MAX_RACK_Y + 3.8, 0.01, '#263348', '#3b4a62', 1);
+
+      // Front walkway (Y = 0..4m)
+      drawIsoQuad(-4.0, 0.0, WAREHOUSE_RIGHT_EDGE + 4.0, 4.0, 0.02, '#1e2c3e', 'rgba(250, 204, 21, 0.28)', 1);
+      drawDashedIsoLine(0.5, 2.0, MAX_RACK_X - 0.5, 2.0, 0.03, 'rgba(250, 204, 21, 0.45)', 1.2);
+      if (camera.zoom > 0.55) {
+        drawIsoLabel(19.5, 2.0, 0.05, 'ทางเดินหน้า OFFICE PACKING (4.0 ม.)', 10, '#fde68a');
+      }
+
+      // Left 4m Main Aisle
+      drawIsoQuad(ZONE_LEFT_AISLE.x, ZONE_LEFT_AISLE.y, ZONE_LEFT_AISLE.w, ZONE_LEFT_AISLE.d, 0.02, '#1c293a', 'rgba(250, 204, 21, 0.35)', 1);
+      drawDashedIsoLine(-2.0, 1.0, -2.0, 50.8, 0.03, 'rgba(250, 204, 21, 0.55)', 1.4);
+
+      // Vertical 4m walkways
+      const vAisle1X = 4 * RACK_W;
+      const vAisle2X = 4 * RACK_W + AISLE_GROUP + 3 * RACK_W;
+      [vAisle1X, vAisle2X].forEach(ax => {
+        drawIsoQuad(ax, 0.0, AISLE_GROUP, MAX_RACK_Y + 3.0, 0.02, '#1c293a', 'rgba(250, 204, 21, 0.25)', 0.9);
+        drawDashedIsoLine(ax + AISLE_GROUP / 2, 2.5, ax + AISLE_GROUP / 2, MAX_RACK_Y + 2.0, 0.03, 'rgba(250, 204, 21, 0.4)', 1.1);
+      });
+
+      // Horizontal 4m walkways
+      HORIZONTAL_AISLES.forEach(a => {
+        drawIsoQuad(0.0, a.y, MAX_RACK_X, a.d, 0.02, '#1d2b3d', 'rgba(250, 204, 21, 0.22)', 0.8);
+        drawDashedIsoLine(0.6, a.y + a.d / 2, MAX_RACK_X - 0.6, a.y + a.d / 2, 0.03, 'rgba(250, 204, 21, 0.35)', 1.0);
+        if (camera.zoom > 0.65) drawIsoLabel(vAisle1X + 2.0, a.y + a.d / 2, 0.04, '4.0 ม.', 9, '#fcd34d');
+      });
+
+      // Orange back-to-back dividers (B/C, D/E, F/G, H/I)
+      BACK_TO_BACK_DIVIDERS.forEach(divY => {
+        const p1 = worldToScreen(0.0, divY, 0.05);
+        const p2 = worldToScreen(MAX_RACK_X, divY, 0.05);
+        ctx.save();
+        ctx.strokeStyle = '#f97316';
+        ctx.lineWidth = Math.max(1.5, 2.4 * camera.zoom);
+        ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+        ctx.restore();
+      });
+
+      // Row labels
+      ROW_LETTERS.forEach(letter => {
+        const wy = ROW_Y_MAP[letter] + RACK_D / 2;
+        drawIsoLabel(-1.1, wy, 0.12, `ROW ${letter}`, 10, '#f8fafc', 'rgba(15,23,42,0.82)');
+        drawIsoLabel(MAX_RACK_X + 1.1, wy, 0.12, letter, 10, '#cbd5e1', 'rgba(15,23,42,0.72)');
+      });
+    }
+
+    function drawFacilityZones() {
+      // DOCK AREA & 4 Equal-Sized Shutter Gates
+      drawIsoQuad(ZONE_DOCK.x, ZONE_DOCK.y, ZONE_DOCK.w, ZONE_DOCK.d, 0.03, '#293548', '#64748b', 1.4);
+      drawIsoLabel(ZONE_DOCK.x + ZONE_DOCK.w * 0.56, 20.2, 0.12, 'DOCK AREA', 15, '#e2e8f0', 'rgba(15, 23, 42, 0.72)');
+      drawIsoBox(ZONE_DOCK.x - 0.35, ZONE_DOCK.y, 0.03, 0.35, ZONE_DOCK.d, 1.35, '#475569', '#334155', '#1e293b', '#64748b', 0.8);
+
+      SHUTTER_GATES.forEach(gate => {
+        const gy0 = gate.centerY - gate.width / 2;
+        const gy1 = gate.centerY + gate.width / 2;
+        drawIsoQuad(ZONE_DOCK.x + 0.05, gy0 - 0.25, 1.45, gate.width + 0.5, 0.04, 'rgba(250, 204, 21, 0.22)', '#facc15', 1.2);
+        drawIsoBox(ZONE_DOCK.x - 0.42, gy0, 0.04, 0.48, gate.width, 1.55, '#f59e0b', '#cbd5e1', '#94a3b8', '#0f172a', 1.0);
+        for (let h = 0.28; h <= 1.38; h += 0.22) {
+          const s1 = worldToScreen(ZONE_DOCK.x + 0.06, gy0 + 0.06, h);
+          const s2 = worldToScreen(ZONE_DOCK.x + 0.06, gy1 - 0.06, h);
+          ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y);
+          ctx.strokeStyle = 'rgba(30, 41, 59, 0.65)';
+          ctx.lineWidth = Math.max(0.8, 1.0 * camera.zoom);
+          ctx.stroke();
+        }
+        drawDashedIsoLine(ZONE_DOCK.x + 1.5, gy0, gate.guideToX, gy0, 0.05, 'rgba(253, 224, 71, 0.35)', 1.0, [4, 6]);
+        drawDashedIsoLine(ZONE_DOCK.x + 1.5, gy1, gate.guideToX, gy1, 0.05, 'rgba(253, 224, 71, 0.35)', 1.0, [4, 6]);
+        drawIsoLabel(ZONE_DOCK.x + 1.85, gate.centerY, 0.18, gate.label, 11, '#fde68a', 'rgba(15,23,42,0.92)');
+      });
+
+      // OFFICE PACKING
+      drawIsoBox(ZONE_OFFICE_PACKING.x, ZONE_OFFICE_PACKING.y, 0.02, ZONE_OFFICE_PACKING.w, ZONE_OFFICE_PACKING.d, 1.75, '#38bdf8', '#0284c7', '#0369a1', '#bae6fd', 1);
+      drawIsoLabel(ZONE_OFFICE_PACKING.x + ZONE_OFFICE_PACKING.w / 2, ZONE_OFFICE_PACKING.y + ZONE_OFFICE_PACKING.d / 2, 1.85, 'OFFICE PACKING', 12, '#ffffff', 'rgba(12, 74, 110, 0.85)');
+
+      // ห้องน้ำ
+      drawIsoBox(ZONE_RESTROOM.x, ZONE_RESTROOM.y, 0.02, ZONE_RESTROOM.w, ZONE_RESTROOM.d, 1.55, '#2dd4bf', '#0d9488', '#0f766e', '#99f6e4', 1);
+      drawIsoLabel(ZONE_RESTROOM.x + ZONE_RESTROOM.w / 2, ZONE_RESTROOM.y + ZONE_RESTROOM.d / 2, 1.65, 'ห้องน้ำ', 12, '#ffffff', 'rgba(19, 78, 74, 0.85)');
+
+      // STORE (Fenced + Office)
+      drawIsoQuad(ZONE_STORE_FENCE.x, ZONE_STORE_FENCE.y, ZONE_STORE_FENCE.w, ZONE_STORE_FENCE.d, 0.04, 'rgba(245, 158, 11, 0.18)', '#f59e0b', 1.8);
+      for (let fx = ZONE_STORE_FENCE.x; fx <= ZONE_STORE_FENCE.x + ZONE_STORE_FENCE.w; fx += 1.6) {
+        const b = worldToScreen(fx, ZONE_STORE_FENCE.y + ZONE_STORE_FENCE.d, 0.04);
+        const t = worldToScreen(fx, ZONE_STORE_FENCE.y + ZONE_STORE_FENCE.d, 1.15);
+        ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(t.x, t.y);
+        ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = Math.max(1, 1.3 * camera.zoom); ctx.stroke();
+      }
+      drawIsoBox(ZONE_STORE_OFFICE.x, ZONE_STORE_OFFICE.y, 0.02, ZONE_STORE_OFFICE.w, ZONE_STORE_OFFICE.d, 1.65, '#fbbf24', '#d97706', '#b45309', '#fef08a', 1);
+      const storeMidX = (ZONE_STORE_FENCE.x + ZONE_STORE_OFFICE.x + ZONE_STORE_OFFICE.w) / 2;
+      drawIsoLabel(storeMidX, TOP_Y + TOP_D / 2, 1.75, 'STORE', 13, '#ffffff', 'rgba(120, 53, 15, 0.88)');
+
+      // CREATE (แผนกช่าง)
+      drawIsoBox(ZONE_CREATE.x, ZONE_CREATE.y, 0.02, ZONE_CREATE.w, ZONE_CREATE.d, 1.55, '#fb7185', '#e11d48', '#be123c', '#fecdd3', 1);
+      drawIsoLabel(ZONE_CREATE.x + ZONE_CREATE.w / 2, ZONE_CREATE.y + ZONE_CREATE.d / 2, 1.65, 'CREATE (แผนกช่าง)', 12, '#ffffff', 'rgba(136, 19, 55, 0.88)');
+    }
+
+    function drawStagingZone() {
+      const stagingItems = getStagingEntries();
+      const isHovered = hoveredEntity && hoveredEntity.type === 'staging';
+      const fillBg = isHovered || highlightStaging ? 'rgba(147, 51, 234, 0.34)' : 'rgba(126, 34, 206, 0.22)';
+      const borderCol = isHovered || highlightStaging ? '#fde047' : '#c084fc';
+
+      drawIsoQuad(ZONE_STAGING.x, ZONE_STAGING.y, ZONE_STAGING.w, ZONE_STAGING.d, 0.04, fillBg, borderCol, isHovered || highlightStaging ? 2.6 : 1.8);
+
+      const maxCols = 8;
+      stagingItems.slice(0, 24).forEach((st, idx) => {
+        const col = idx % maxCols;
+        const row = Math.floor(idx / maxCols);
+        const px = ZONE_STAGING.x + 0.8 + col * 1.78;
+        const py = ZONE_STAGING.y + 0.75 + row * 1.95;
+        if (st.entry.itemType === 'DRUM') {
+          drawIsoDrum(px + 0.7, py + 0.7, 0.06, 0.45, 0.75, '#0284c7', '#7dd3fc');
+        } else {
+          drawIsoBox(px, py, 0.06, 1.35, 1.2, 0.16, '#a16207', '#713f12', '#422006');
+          drawIsoBox(px + 0.08, py + 0.08, 0.22, 1.19, 1.04, 0.56, '#c084fc', '#9333ea', '#7e22ce', '#f3e8ff', 0.7);
+        }
+      });
+
+      const lbl = stagingItems.length > 0
+        ? `📦 จุดพักงาน (STAGING) • ${stagingItems.length} รายการ`
+        : '📦 จุดพักงาน (STAGING) • ว่าง';
+      drawIsoLabel(ZONE_STAGING.x + ZONE_STAGING.w / 2, ZONE_STAGING.y + ZONE_STAGING.d / 2, 1.15, lbl, 12, '#fef08a', 'rgba(88, 28, 135, 0.92)');
+    }
+
+    function drawSingleRack(rack, nowMs) {
+      const { wx, wy, w, d, id } = rack;
+      const isHovered = hoveredEntity && hoveredEntity.type === 'rack' && hoveredEntity.rack.id === id;
+      const isHighlighted = highlightedRacks.has(id);
+      const isFlashing = flashRackId === id && nowMs < flashUntil;
+
+      let baseFill = 'rgba(15, 23, 42, 0.45)';
+      let baseStroke = '#475569';
+      let baseLw = 0.8;
+      if (isFlashing) { baseFill = 'rgba(250, 204, 21, 0.55)'; baseStroke = '#fde047'; baseLw = 2.6; }
+      else if (isHighlighted) { baseFill = 'rgba(16, 185, 129, 0.42)'; baseStroke = '#34d399'; baseLw = 2.2; }
+      else if (isHovered) { baseFill = 'rgba(56, 189, 248, 0.35)'; baseStroke = '#38bdf8'; baseLw = 2.0; }
+      drawIsoQuad(wx, wy, w, d, 0.03, baseFill, baseStroke, baseLw);
+
+      // Uprights
+      const rackH = 2.85;
+      const zL2 = 1.10;
+      const zL3 = 2.00;
+      const corners = [
+        [wx + 0.04, wy + 0.04],
+        [wx + w - 0.04, wy + 0.04],
+        [wx + w - 0.04, wy + d - 0.04],
+        [wx + 0.04, wy + d - 0.04]
+      ];
+      ctx.strokeStyle = isHovered ? '#38bdf8' : '#1d4ed8';
+      ctx.lineWidth = Math.max(1.0, 1.5 * camera.zoom);
+      corners.forEach(([cx, cy]) => {
+        const pb = worldToScreen(cx, cy, 0.04);
+        const pt = worldToScreen(cx, cy, rackH);
+        ctx.beginPath(); ctx.moveTo(pb.x, pb.y); ctx.lineTo(pt.x, pt.y); ctx.stroke();
+      });
+
+      const bayW = (w - 0.24) / 4;
+      const bayD = d - 0.22;
+
+      // LEVEL 1 (Floor): 4 Drum Bays (B1..B4)
+      BAY_POSITIONS.forEach((bp, bi) => {
+        const entry = inventory[makeSlotKey(id, 'L1', bp.pos)];
+        if (!entry) return;
+        const cx = wx + 0.12 + (bi + 0.5) * bayW;
+        drawIsoDrum(cx, wy + d * 0.34, 0.05, 0.23, 0.72, '#0284c7', '#38bdf8');
+        drawIsoDrum(cx, wy + d * 0.68, 0.05, 0.23, 0.72, '#0369a1', '#7dd3fc');
+      });
+
+      // Beams for Level 2 & Level 3
+      [zL2, zL3].forEach(bz => {
+        const f1 = worldToScreen(wx + 0.04, wy + d - 0.04, bz);
+        const f2 = worldToScreen(wx + w - 0.04, wy + d - 0.04, bz);
+        const b1 = worldToScreen(wx + 0.04, wy + 0.04, bz);
+        const b2 = worldToScreen(wx + w - 0.04, wy + 0.04, bz);
+        ctx.strokeStyle = '#f97316';
+        ctx.lineWidth = Math.max(1.2, 2.0 * camera.zoom);
+        ctx.beginPath();
+        ctx.moveTo(b1.x, b1.y); ctx.lineTo(b2.x, b2.y);
+        ctx.moveTo(f1.x, f1.y); ctx.lineTo(f2.x, f2.y);
+        ctx.stroke();
+      });
+
+      // LEVEL 2 & LEVEL 3: 4 Pallet Bays each (B1..B4)
+      [
+        { level: 'L2', z: zL2 + 0.04, topCol: '#fb923c', leftCol: '#ea580c', rightCol: '#c2410c' },
+        { level: 'L3', z: zL3 + 0.04, topCol: '#fcd34d', leftCol: '#f59e0b', rightCol: '#d97706' }
+      ].forEach(lv => {
+        BAY_POSITIONS.forEach((bp, bi) => {
+          const entry = inventory[makeSlotKey(id, lv.level, bp.pos)];
+          if (!entry) return;
+          const px = wx + 0.12 + bi * bayW + 0.04;
+          const py = wy + 0.11;
+          const pw = bayW - 0.08;
+          drawIsoBox(px, py, lv.z, pw, bayD, 0.10, '#a16207', '#713f12', '#422006');
+          drawIsoBox(px + 0.02, py + 0.04, lv.z + 0.10, pw - 0.04, bayD - 0.08, 0.56, lv.topCol, lv.leftCol, lv.rightCol, '#78350f', 0.6);
+        });
+      });
+
+      const stats = getRackStats(id);
+      if (camera.zoom > 0.72 || isHovered || isHighlighted || isFlashing) {
+        const badgeBg = stats.occupied > 0 ? 'rgba(16, 185, 129, 0.92)' : 'rgba(15, 23, 42, 0.78)';
+        const labelText = stats.occupied > 0 && camera.zoom > 1.05 ? `${id} (${stats.occupied}/12)` : id;
+        drawIsoLabel(wx + w / 2, wy + d / 2, rackH + 0.15, labelText, 9.5, '#ffffff', badgeBg);
+      }
+    }
+
+    const sortedRacks = [...racks].sort((a, b) => (a.wx + a.wy) - (b.wx + b.wy));
+
+    function renderLoop(nowMs) {
+      ctx.clearRect(0, 0, canvasW, canvasH);
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, canvasH);
+      bgGrad.addColorStop(0, '#0b1120');
+      bgGrad.addColorStop(1, '#111b33');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, canvasW, canvasH);
+
+      drawWarehouseFloorAndAisles();
+      drawFacilityZones();
+      for (let i = 0; i < sortedRacks.length; i++) {
+        drawSingleRack(sortedRacks[i], nowMs || performance.now());
+      }
+      drawStagingZone();
+
+      requestAnimationFrame(renderLoop);
+    }
+
+    function hitTestCanvas(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      const sx = clientX - rect.left;
+      const sy = clientY - rect.top;
+      const ptGround = screenToWorldGround(sx, sy);
+
+      if (
+        ptGround.wx >= ZONE_STAGING.x && ptGround.wx <= ZONE_STAGING.x + ZONE_STAGING.w &&
+        ptGround.wy >= ZONE_STAGING.y && ptGround.wy <= ZONE_STAGING.y + ZONE_STAGING.d
+      ) {
+        return { type: 'staging' };
+      }
+
+      for (let i = sortedRacks.length - 1; i >= 0; i--) {
+        const r = sortedRacks[i];
+        const pts = [
+          worldToScreen(r.wx, r.wy, 0), worldToScreen(r.wx + r.w, r.wy, 0),
+          worldToScreen(r.wx + r.w, r.wy + r.d, 0), worldToScreen(r.wx, r.wy + r.d, 0),
+          worldToScreen(r.wx, r.wy, 2.85), worldToScreen(r.wx + r.w, r.wy, 2.85),
+          worldToScreen(r.wx + r.w, r.wy + r.d, 2.85), worldToScreen(r.wx, r.wy + r.d, 2.85)
+        ];
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (const p of pts) {
+          if (p.x < minX) minX = p.x;
+          if (p.x > maxX) maxX = p.x;
+          if (p.y < minY) minY = p.y;
+          if (p.y > maxY) maxY = p.y;
+        }
+        if (sx >= minX && sx <= maxX && sy >= minY && sy <= maxY) {
+          const midPt = screenToWorldGround(sx, sy + 1.2 * ISO_Z_SCALE * camera.zoom);
+          const hitMid = midPt.wx >= r.wx - 0.15 && midPt.wx <= r.wx + r.w + 0.15 && midPt.wy >= r.wy - 0.15 && midPt.wy <= r.wy + r.d + 0.15;
+          const hitBot = ptGround.wx >= r.wx - 0.1 && ptGround.wx <= r.wx + r.w + 0.1 && ptGround.wy >= r.wy - 0.1 && ptGround.wy <= r.wy + r.d + 0.1;
+          if (hitMid || hitBot) return { type: 'rack', rack: r };
+        }
+      }
+      return null;
+    }
+
+    /*************************************************************************
+     * 7. KPI, MISSION TRACKING & GLOBAL UI REFRESH
+     *************************************************************************/
+    function getActiveMissionItem() {
+      if (!activeMissionItemId) return null;
+      return missionItems.find(m => m.id === activeMissionItemId) || null;
+    }
+
+    function setActiveMissionItem(itemId) {
+      activeMissionItemId = itemId || null;
+      updateActiveSlotBanner();
+      renderMissionDrawer();
+    }
+
+    function updateActiveSlotBanner() {
+      const banner = document.getElementById('activeSlotBanner');
+      const item = getActiveMissionItem();
+      if (!item) {
+        banner.classList.add('hidden');
+        return;
+      }
+      const placed = countPlacedOnRacksForMission(item);
+      const rem = Math.max(0, item.requiredBays - placed);
+      if (rem === 0) {
+        activeMissionItemId = null;
+        banner.classList.add('hidden');
+        return;
+      }
+      const badge = document.getElementById('activeSlotTypeBadge');
+      badge.textContent = getItemTypeLabel(item.itemType);
+      badge.className = item.itemType === 'DRUM'
+        ? 'text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-sky-400/20 text-sky-300 border border-sky-400/50'
+        : 'text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-amber-400/20 text-amber-300 border border-amber-400/50';
+      document.getElementById('activeSlotText').textContent = `${item.customer} • ${item.partNo} (เหลือ ${rem} / ${item.requiredBays} Bay)`;
+      document.getElementById('activeSlotSub').textContent = item.itemType === 'DRUM'
+        ? 'แตะ Rack บนผังแล้วจิ้ม Bay ว่างบน "ชั้นพื้น (ชั้นที่ 1)" เพื่อวางทันที'
+        : 'แตะ Rack บนผังแล้วจิ้ม Bay ว่างบน "ชั้นที่ 2 หรือ ชั้นที่ 3" เพื่อวางทันที';
+      banner.classList.remove('hidden');
+    }
+
+    function updateKPIs() {
+      let occupiedBays = 0;
+      let palletCount = 0;
+      let drumCount = 0;
+      let stagingCount = 0;
+
+      Object.keys(inventory).forEach(sk => {
+        const e = inventory[sk];
+        if (!e) return;
+        if (sk.startsWith('STAGING|')) {
+          stagingCount++;
+        } else if (isValidRackSlotKey(sk)) {
+          occupiedBays++;
+          if (e.itemType === 'DRUM') drumCount++;
+          else palletCount++;
+        }
+      });
+
+      document.getElementById('kpiBays').textContent = `${occupiedBays.toLocaleString()} / ${TOTAL_RACK_BAYS.toLocaleString()} Bay`;
+      document.getElementById('kpiTypes').textContent = `🟧 ${palletCount} • 🟦 ${drumCount}`;
+      document.getElementById('kpiBaysMobile').textContent = `${occupiedBays}/${TOTAL_RACK_BAYS}`;
+      document.getElementById('kpiTypesMobile').textContent = `🟧${palletCount} 🟦${drumCount}`;
+      document.getElementById('stagingBadge').textContent = String(stagingCount);
+    }
+
+    function renderMissionDrawer() {
+      const totalParts = missionItems.length;
+      let doneParts = 0;
+      let totalReqBays = 0;
+      let totalPlacedBays = 0;
+      let reqPallet = 0, placedPallet = 0;
+      let reqDrum = 0, placedDrum = 0;
+
+      const enriched = missionItems.map(m => {
+        const placed = countPlacedOnRacksForMission(m);
+        const capped = Math.min(placed, m.requiredBays);
+        const isDone = placed >= m.requiredBays;
+        if (isDone) doneParts++;
+        totalReqBays += m.requiredBays;
+        totalPlacedBays += capped;
+        if (m.itemType === 'DRUM') { reqDrum += m.requiredBays; placedDrum += capped; }
+        else { reqPallet += m.requiredBays; placedPallet += capped; }
+        return { ...m, placed, rem: Math.max(0, m.requiredBays - placed), isDone };
+      });
+
+      document.getElementById('missionHeaderBadge').textContent = `${doneParts}/${totalParts}`;
+      document.getElementById('missionSummarySub').textContent = totalParts > 0
+        ? `วางครบ ${doneParts} / ${totalParts} Part No. (${totalPlacedBays} / ${totalReqBays} Bay)`
+        : 'ยังไม่มีรายการโจทย์ (กดนำเข้า .xlsx / .pdf)';
+      const pct = totalReqBays > 0 ? Math.min(100, Math.round((totalPlacedBays / totalReqBays) * 100)) : 0;
+      document.getElementById('missionProgressBar').style.width = `${pct}%`;
+      document.getElementById('missionCapacityLine').innerHTML = `
+        <span>🟧 พาเลท: ${placedPallet} / ${reqPallet} Bay</span>
+        <span>🟦 ถัง/TANK: ${placedDrum} / ${reqDrum} Bay</span>
+      `;
+
+      // Populate customer filter preserving selection
+      const custSel = document.getElementById('missionFilterCustomer');
+      const prevCust = custSel.value || 'ALL';
+      const customers = Array.from(new Set(missionItems.map(m => m.customer).filter(Boolean))).sort();
+      custSel.innerHTML = `<option value="ALL">ลูกค้าทั้งหมด (${customers.length})</option>` +
+        customers.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+      if (customers.includes(prevCust)) custSel.value = prevCust;
+
+      const q = cleanStr(document.getElementById('missionFilterInput').value).toLowerCase();
+      const filterCust = custSel.value;
+      const filterType = document.getElementById('missionFilterType').value;
+
+      const filtered = enriched.filter(m => {
+        if (filterCust !== 'ALL' && m.customer !== filterCust) return false;
+        if (filterType === 'PENDING' && m.isDone) return false;
+        if (filterType === 'DONE' && !m.isDone) return false;
+        if (filterType === 'PALLET' && m.itemType !== 'PALLET') return false;
+        if (filterType === 'DRUM' && m.itemType !== 'DRUM') return false;
+        if (q) {
+          const hay = `${m.customer} ${m.partNo} ${m.sourceGroup || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      const listEl = document.getElementById('missionListBody');
+      if (totalParts === 0) {
+        listEl.innerHTML = `
+          <div class="bg-slate-800/70 border border-dashed border-slate-600 rounded-2xl p-6 text-center space-y-2">
+            <div class="text-2xl">📊</div>
+            <div class="text-xs font-extrabold text-white">ยังไม่มีรายการโจทย์จัดวาง</div>
+            <div class="text-[11px] text-slate-400">กดปุ่ม "📊 นำเข้า .xlsx/.pdf" ด้านบนเพื่อโหลดรายการสินค้า หรือแตะ Rack บนผังเพื่อป้อนข้อมูลเองได้เลย</div>
+          </div>
+        `;
+      } else if (filtered.length === 0) {
+        listEl.innerHTML = `<div class="text-center text-xs text-slate-400 py-8">ไม่พบรายการที่ตรงกับตัวกรอง</div>`;
+      } else {
+        listEl.innerHTML = filtered.map(m => {
+          const isActive = activeMissionItemId === m.id;
+          const borderCls = isActive
+            ? 'border-emerald-400 bg-emerald-950/60 ring-2 ring-emerald-400/50'
+            : (m.isDone ? 'border-emerald-700/50 bg-slate-800/40 opacity-75' : 'border-slate-700 bg-slate-800/85 hover:border-slate-500');
+          return `
+            <div class="rounded-2xl border p-3 space-y-2 transition ${borderCls}">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded ${m.itemType === 'DRUM' ? 'bg-sky-500/20 text-sky-300 border border-sky-400/40' : 'bg-amber-500/20 text-amber-300 border border-amber-400/40'}">${getItemTypeShort(m.itemType)}</span>
+                    <span class="text-[11px] font-bold text-amber-200 truncate">${escapeHtml(m.customer)}</span>
+                  </div>
+                  <div class="text-xs font-extrabold text-white truncate mt-0.5">${escapeHtml(m.partNo)}</div>
+                </div>
+                <div class="text-right shrink-0">
+                  <div class="text-xs font-extrabold ${m.isDone ? 'text-emerald-400' : 'text-white'}">${m.placed} / ${m.requiredBays} Bay</div>
+                  <div class="text-[10px] ${m.isDone ? 'text-emerald-300' : 'text-amber-300'} font-bold">${m.isDone ? '✅ ครบแล้ว' : `เหลือ ${m.rem} Bay`}</div>
+                </div>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] text-slate-400 truncate">${m.qty ? `Q'TY ${m.qty}` : ''}${m.pkgPerSet ? ` • ${m.pkgPerSet}/Set` : ''}${m.bayPerSet ? ` • ${m.bayPerSet} Bay/Set` : ''}</span>
+                ${m.isDone ? '' : `
+                  <button type="button" data-select-mission="${escapeHtml(m.id)}"
+                    class="${isActive ? 'bg-rose-600 hover:bg-rose-500' : 'bg-emerald-600 hover:bg-emerald-500'} text-white rounded-xl px-2.5 py-1 text-[11px] font-extrabold shrink-0 transition">
+                    ${isActive ? '✕ ยกเลิกเลือก' : '🎯 เลือกวาง'}
+                  </button>
+                `}
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        listEl.querySelectorAll('[data-select-mission]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const id = btn.dataset.selectMission;
+            if (activeMissionItemId === id) {
+              setActiveMissionItem(null);
+            } else {
+              setActiveMissionItem(id);
+              if (window.innerWidth < 768) closeMissionDrawer();
+              showToast('เลือกสินค้าแล้ว แตะ Rack บนผังเพื่อวางลง Bay ว่างได้เลย', 'info');
+            }
+          });
+        });
+      }
+
+      // Check Victory Condition
+      if (totalParts > 0 && doneParts === totalParts) {
+        const hash = `${totalParts}:${totalReqBays}`;
+        if (victoryShownForHash !== hash) {
+          victoryShownForHash = hash;
+          document.getElementById('victorySub').textContent = `จัดวางครบทั้ง ${totalParts} Part No. (${totalReqBays} Bay) เรียบร้อย!`;
+          document.getElementById('victoryStats').innerHTML = `
+            <div>🟧 พาเลท (ชั้น 2–3): ${placedPallet} Bay</div>
+            <div>🟦 ถัง / TANK (ชั้นพื้น): ${placedDrum} Bay</div>
+          `;
+          document.getElementById('victoryModal').classList.remove('hidden');
+        }
+      }
+    }
+
+    function openMissionDrawer() {
+      document.getElementById('missionDrawer').classList.remove('-translate-x-full');
+      renderMissionDrawer();
+    }
+
+    function closeMissionDrawer() {
+      document.getElementById('missionDrawer').classList.add('-translate-x-full');
+    }
+
+    function refreshAllUI() {
+      updateKPIs();
+      updateSyncUI();
+      updateCustomerSuggestions();
+      updateActiveSlotBanner();
+      renderMissionDrawer();
+      if (!document.getElementById('rackModal').classList.contains('hidden') && selectedRackId) {
+        renderRackModal(selectedRackId);
+      }
+      if (!document.getElementById('bayDetailModal').classList.contains('hidden') && activeBayKey) {
+        if (inventory[activeBayKey]) renderBayDetailModal(activeBayKey);
+        else closeBayDetailModal();
+      }
+      if (!document.getElementById('stagingModal').classList.contains('hidden')) {
+        renderStagingModal();
+      }
+    }
+
+    /*************************************************************************
+     * 8. SEARCH
+     *************************************************************************/
+    function performSearch(query) {
+      const q = cleanStr(query).toLowerCase();
+      const dropdown = document.getElementById('searchDropdown');
+      const clearBtn = document.getElementById('btnClearSearch');
+      highlightedRacks.clear();
+      highlightStaging = false;
+
+      if (!q) {
+        clearBtn.classList.add('hidden');
+        dropdown.classList.add('hidden');
+        dropdown.innerHTML = '';
+        return;
+      }
+      clearBtn.classList.remove('hidden');
+
+      const results = [];
+      racks.forEach(r => {
+        if (r.id.toLowerCase() === q || (`rack ${r.id}`).toLowerCase() === q) {
+          highlightedRacks.add(r.id);
+          const stats = getRackStats(r.id);
+          results.push({
+            type: 'rack', rackId: r.id, isStaging: false,
+            title: `Rack ${r.id}`,
+            subtitle: `ใช้งาน ${stats.occupied} / 12 Bay (🟧 ${stats.pallets} • 🟦 ${stats.drums})`,
+            badge: 'RACK'
+          });
+        }
+      });
+
+      Object.keys(inventory).forEach(sk => {
+        const e = inventory[sk];
+        if (!e) return;
+        const parsed = parseSlotKey(sk);
+        const hay = `${e.customer} ${e.partNo} ${e.itemType} ${parsed.rackId}`.toLowerCase();
+        if (hay.includes(q)) {
+          if (parsed.isStaging) highlightStaging = true;
+          else if (rackMap[parsed.rackId]) highlightedRacks.add(parsed.rackId);
+          results.push({
+            type: 'bay', slotKey: sk, rackId: parsed.rackId, isStaging: parsed.isStaging,
+            title: `${e.customer} • ${e.partNo}`,
+            subtitle: `${formatSlotLocation(sk)} • ${getItemTypeShort(e.itemType)}`,
+            badge: parsed.isStaging ? 'STAGING' : parsed.rackId
+          });
+        }
+      });
+
+      if (results.length === 0) {
+        dropdown.innerHTML = `<div class="p-4 text-center text-xs text-slate-500">ไม่พบข้อมูลที่ตรงกับ "${escapeHtml(query)}"</div>`;
+      } else {
+        dropdown.innerHTML = results.slice(0, 30).map((item, idx) => `
+          <button type="button" data-search-idx="${idx}"
+            class="w-full text-left px-3.5 py-2.5 hover:bg-amber-50 border-b border-slate-100 last:border-b-0 flex items-center justify-between gap-2 transition">
+            <div class="min-w-0">
+              <div class="text-xs font-extrabold text-slate-900 truncate">${escapeHtml(item.title)}</div>
+              <div class="text-[11px] text-slate-500 truncate">${escapeHtml(item.subtitle)}</div>
+            </div>
+            <span class="shrink-0 text-[10px] font-extrabold px-2 py-0.5 rounded-lg ${item.badge === 'STAGING' ? 'bg-purple-100 text-purple-800' : 'bg-orange-100 text-orange-800'}">
+              ${escapeHtml(item.badge)}
+            </span>
+          </button>
+        `).join('');
+
+        dropdown.querySelectorAll('[data-search-idx]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const item = results[Number(btn.dataset.searchIdx)];
+            dropdown.classList.add('hidden');
+            if (item.isStaging) {
+              focusWorldPoint(ZONE_STAGING.x + ZONE_STAGING.w / 2, ZONE_STAGING.y + ZONE_STAGING.d / 2, 1.35);
+              openStagingModal();
+            } else if (item.rackId && rackMap[item.rackId]) {
+              const r = rackMap[item.rackId];
+              focusWorldPoint(r.wx + r.w / 2, r.wy + r.d / 2, 1.6);
+              flashRackId = r.id;
+              flashUntil = performance.now() + 2600;
+              openRackModal(r.id);
+              if (item.type === 'bay' && item.slotKey && inventory[item.slotKey]) openBayDetailModal(item.slotKey);
+            }
+          });
+        });
+      }
+      dropdown.classList.remove('hidden');
+    }
+
+    /*************************************************************************
+     * 9. MODAL 1: RACK INSPECTOR (3 LEVELS x 4 BAYS + QUICK SLOTTING)
+     *************************************************************************/
+    function openRackModal(rackId) {
+      selectedRackId = rackId;
+      renderRackModal(rackId);
+      document.getElementById('rackModal').classList.remove('hidden');
+    }
+
+    function closeRackModal() {
+      document.getElementById('rackModal').classList.add('hidden');
+      selectedRackId = null;
+    }
+
+    function renderBayCard(rackId, lv, bp, activeItem) {
+      const sk = makeSlotKey(rackId, lv.code, bp.pos);
+      const entry = inventory[sk];
+      const isDrumLevel = lv.code === 'L1';
+
+      if (entry) {
+        const cardStyle = isDrumLevel
+          ? 'bg-sky-50 hover:bg-sky-100 border-sky-400 text-sky-950'
+          : (lv.code === 'L3' ? 'bg-amber-50 hover:bg-amber-100 border-amber-400 text-amber-950' : 'bg-orange-50 hover:bg-orange-100 border-orange-400 text-orange-950');
+        return `
+          <button type="button" data-open-bay="${escapeHtml(sk)}"
+            class="text-left border-2 rounded-2xl p-2.5 transition shadow-sm flex flex-col justify-between min-h-[92px] ${cardStyle}">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-[11px] font-extrabold">${bp.label}</span>
+              <span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded-md bg-white/80 text-slate-800">${isDrumLevel ? '🟦 ถัง' : '🟧 เลท'}</span>
+            </div>
+            <div class="mt-1 space-y-0.5 min-w-0">
+              <div class="text-[11px] font-bold text-slate-600 truncate">${escapeHtml(entry.customer)}</div>
+              <div class="text-xs font-extrabold text-slate-900 truncate">${escapeHtml(entry.partNo)}</div>
+            </div>
+          </button>
+        `;
+      }
+
+      const canQuickPlace = activeItem && activeItem.itemType === lv.allowedType;
+      const blockedByType = activeItem && activeItem.itemType !== lv.allowedType;
+      if (canQuickPlace) {
+        return `
+          <button type="button" data-quick-place="${escapeHtml(sk)}"
+            class="text-left bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-400 rounded-2xl p-2.5 transition flex flex-col justify-between min-h-[92px] shadow-sm">
+            <span class="text-[11px] font-extrabold text-emerald-800">${bp.label}</span>
+            <div class="text-center text-xs font-extrabold text-emerald-700 py-2">⚡ แตะวางทันที</div>
+          </button>
+        `;
+      }
+      return `
+        <button type="button" data-open-bay="${escapeHtml(sk)}" ${blockedByType ? 'disabled' : ''}
+          class="text-left bg-white ${blockedByType ? 'opacity-40 cursor-not-allowed' : 'hover:bg-blue-50 hover:border-blue-400'} border-2 border-dashed border-slate-300 rounded-2xl p-2.5 transition flex flex-col justify-between min-h-[92px]">
+          <span class="text-[11px] font-bold text-slate-500">${bp.label}</span>
+          <div class="text-center text-xs font-bold text-slate-400 py-2">${blockedByType ? '⛔ คนละชนิด' : '+ ว่าง (เพิ่ม)'}</div>
+        </button>
+      `;
+    }
+
+    function renderRackModal(rackId) {
+      const stats = getRackStats(rackId);
+      const activeItem = getActiveMissionItem();
+      const activeRem = activeItem ? Math.max(0, activeItem.requiredBays - countPlacedOnRacksForMission(activeItem)) : 0;
+
+      document.getElementById('rackModalBadge').textContent = rackId;
+      document.getElementById('rackModalTitle').textContent = `Rack ${rackId}`;
+      document.getElementById('rackModalSub').textContent = `ใช้งาน ${stats.occupied} / 12 Bay (🟧 พาเลท ${stats.pallets}/8 • 🟦 ถัง ${stats.drums}/4)`;
+
+      const body = document.getElementById('rackModalBody');
+      body.innerHTML = LEVELS.map(lv => {
+        const emptyKeys = BAY_POSITIONS
+          .map(bp => makeSlotKey(rackId, lv.code, bp.pos))
+          .filter(sk => !inventory[sk]);
+        const canBulk = activeItem && activeRem > 0 && activeItem.itemType === lv.allowedType && emptyKeys.length > 0;
+        const bulkCount = canBulk ? Math.min(activeRem, emptyKeys.length) : 0;
+        const headerBadge = lv.allowedType === 'DRUM'
+          ? '<span class="text-[11px] font-extrabold px-2 py-0.5 rounded-lg bg-sky-100 text-sky-800">🟦 เฉพาะถัง / TANK</span>'
+          : '<span class="text-[11px] font-extrabold px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800">🟧 เฉพาะพาเลท</span>';
+
+        return `
+          <section class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2 flex-wrap">
+                <h3 class="text-xs sm:text-sm font-extrabold text-slate-800">${lv.name} (4 Bay)</h3>
+                ${headerBadge}
+              </div>
+              ${canBulk ? `
+                <button type="button" data-bulk-level="${lv.code}"
+                  class="bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl px-3 py-1 text-xs font-extrabold shadow transition">
+                  ⚡ วางรวดเดียว ${bulkCount} Bay
+                </button>
+              ` : ''}
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              ${BAY_POSITIONS.map(bp => renderBayCard(rackId, lv, bp, activeRem > 0 ? activeItem : null)).join('')}
+            </div>
+            ${lv.code !== 'L1' ? '<div class="rack-beam-bar"></div>' : ''}
+          </section>
+        `;
+      }).join('');
+
+      body.querySelectorAll('[data-open-bay]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const sk = btn.dataset.openBay;
+          if (inventory[sk]) openBayDetailModal(sk);
+          else openBayFormModal({ mode: 'add', slotKey: sk });
+        });
+      });
+
+      body.querySelectorAll('[data-quick-place]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const item = getActiveMissionItem();
+          if (!item) return;
+          const sk = btn.dataset.quickPlace;
+          if (inventory[sk]) return;
+          inventory[sk] = {
+            customer: item.customer,
+            partNo: item.partNo,
+            itemType: item.itemType,
+            updatedAt: new Date().toISOString()
+          };
+          await syncSingleSlot(sk);
+          showToast(`วาง ${item.partNo} ลง ${formatSlotLocation(sk)} เรียบร้อย`, 'success');
+        });
+      });
+
+      body.querySelectorAll('[data-bulk-level]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const item = getActiveMissionItem();
+          if (!item) return;
+          const lvCode = btn.dataset.bulkLevel;
+          const rem = Math.max(0, item.requiredBays - countPlacedOnRacksForMission(item));
+          const emptyKeys = BAY_POSITIONS
+            .map(bp => makeSlotKey(rackId, lvCode, bp.pos))
+            .filter(sk => !inventory[sk])
+            .slice(0, rem);
+          if (emptyKeys.length === 0) return;
+          const nowIso = new Date().toISOString();
+          emptyKeys.forEach(sk => {
+            inventory[sk] = { customer: item.customer, partNo: item.partNo, itemType: item.itemType, updatedAt: nowIso };
+          });
+          await syncMultipleSlots(emptyKeys);
+          showToast(`วาง ${item.partNo} จำนวน ${emptyKeys.length} Bay บน ${rackId} เรียบร้อย`, 'success');
+        });
+      });
+    }
+
+    /*************************************************************************
+     * 10. MODAL 2: BAY DETAIL
+     *************************************************************************/
+    function openBayDetailModal(slotKey) {
+      activeBayKey = slotKey;
+      renderBayDetailModal(slotKey);
+      document.getElementById('bayDetailModal').classList.remove('hidden');
+    }
+
+    function closeBayDetailModal() {
+      document.getElementById('bayDetailModal').classList.add('hidden');
+      activeBayKey = null;
+    }
+
+    function renderBayDetailModal(slotKey) {
+      const entry = inventory[slotKey];
+      if (!entry) { closeBayDetailModal(); return; }
+      const parsed = parseSlotKey(slotKey);
+
+      document.getElementById('bayDetailLoc').textContent = formatSlotLocation(slotKey);
+      document.getElementById('bayDetailTitle').textContent = `Part No. ${entry.partNo}`;
+
+      document.getElementById('bayDetailBody').innerHTML = `
+        <div class="bg-white border border-slate-200 rounded-2xl p-4 space-y-2.5 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-slate-500">ชนิดบรรจุภัณฑ์</span>
+            <span class="text-xs font-extrabold px-2.5 py-1 rounded-lg ${entry.itemType === 'DRUM' ? 'bg-sky-100 text-sky-800' : 'bg-amber-100 text-amber-800'}">
+              ${getItemTypeLabel(entry.itemType)}
+            </span>
+          </div>
+          <div class="flex items-center justify-between border-t border-slate-100 pt-2">
+            <span class="text-xs font-bold text-slate-500">CUSTOMER</span>
+            <span class="text-sm font-extrabold text-slate-900">${escapeHtml(entry.customer)}</span>
+          </div>
+          <div class="flex items-center justify-between border-t border-slate-100 pt-2">
+            <span class="text-xs font-bold text-slate-500">PART NO.</span>
+            <span class="text-sm font-extrabold text-blue-700">${escapeHtml(entry.partNo)}</span>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          <button type="button" id="btnBayEdit" class="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-xl px-3 py-2 text-xs font-extrabold">✏️ แก้ไขข้อมูล</button>
+          <button type="button" id="btnBayMove" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl px-3 py-2 text-xs font-extrabold shadow">
+            ${parsed.isStaging ? '⇄ ย้ายขึ้น Rack' : '⇄ ย้าย / สลับ Bay'}
+          </button>
+        </div>
+        <button type="button" id="btnBayDelete" class="w-full bg-rose-100 hover:bg-rose-200 text-rose-700 rounded-xl px-3 py-2 text-xs font-extrabold">
+          🗑️ เอาสินค้าออกจากช่องนี้
+        </button>
+      `;
+
+      document.getElementById('btnBayEdit').addEventListener('click', () => {
+        closeBayDetailModal();
+        openBayFormModal({ mode: 'edit', slotKey });
+      });
+      document.getElementById('btnBayMove').addEventListener('click', () => {
+        closeBayDetailModal();
+        openMoveModal(slotKey);
+      });
+      document.getElementById('btnBayDelete').addEventListener('click', () => {
+        openConfirm(
+          'ยืนยันเอาสินค้าออก',
+          `ต้องการนำสินค้า ${entry.customer} • ${entry.partNo}\nออกจาก ${formatSlotLocation(slotKey)} ใช่หรือไม่?`,
+          async () => {
+            delete inventory[slotKey];
+            closeBayDetailModal();
+            await syncSingleSlot(slotKey);
+            showToast('นำสินค้าออกจากช่องเรียบร้อย', 'success');
+          },
+          'ยืนยันนำออก',
+          'bg-rose-600 hover:bg-rose-700'
+        );
+      });
+    }
+
+    /*************************************************************************
+     * 11. MODAL 3: ADD / EDIT BAY FORM
+     *************************************************************************/
+    function openBayFormModal({ mode = 'add', slotKey = null, isStagingNew = false }) {
+      bayFormState = { mode, slotKey, isStagingNew };
+      const errBox = document.getElementById('bayFormError');
+      errBox.classList.add('hidden');
+      errBox.textContent = '';
+
+      const fCustomer = document.getElementById('fCustomer');
+      const fPartNo = document.getElementById('fPartNo');
+      const fTypeWrap = document.getElementById('fTypeWrap');
+      const fItemType = document.getElementById('fItemType');
+      const ruleNote = document.getElementById('bayFormRuleNote');
+
+      const parsed = slotKey ? parseSlotKey(slotKey) : { isStaging: isStagingNew, level: '' };
+      const existing = slotKey ? inventory[slotKey] : null;
+      const levelAllowed = parsed.isStaging ? null : getAllowedTypeForLevel(parsed.level);
+
+      if (parsed.isStaging) {
+        fTypeWrap.classList.remove('hidden');
+        fItemType.value = existing ? existing.itemType : 'PALLET';
+        ruleNote.className = 'rounded-2xl px-3.5 py-2.5 text-xs font-bold border bg-purple-50 border-purple-200 text-purple-900';
+        ruleNote.textContent = '📦 จุดพักงาน (STAGING): รองรับทั้งพาเลทและถัง สามารถเลือกชนิดได้';
+      } else {
+        fTypeWrap.classList.add('hidden');
+        fItemType.value = levelAllowed || 'PALLET';
+        if (levelAllowed === 'DRUM') {
+          ruleNote.className = 'rounded-2xl px-3.5 py-2.5 text-xs font-bold border bg-sky-50 border-sky-200 text-sky-900';
+          ruleNote.textContent = '🟦 กติกาชั้นพื้น (ชั้นที่ 1): วางได้เฉพาะสินค้าชนิดถัง / TANK เท่านั้น';
+        } else {
+          ruleNote.className = 'rounded-2xl px-3.5 py-2.5 text-xs font-bold border bg-amber-50 border-amber-200 text-amber-900';
+          ruleNote.textContent = '🟧 กติกาชั้นที่ 2–3: วางได้เฉพาะสินค้าแบบพาเลท (PALLET) เท่านั้น';
+        }
+      }
+
+      if (mode === 'edit' && existing) {
+        document.getElementById('bayFormTitle').textContent = '✏️ แก้ไขข้อมูลสินค้าใน Bay';
+        document.getElementById('bayFormSub').textContent = formatSlotLocation(slotKey);
+        fCustomer.value = existing.customer === '-' ? '' : existing.customer;
+        fPartNo.value = existing.partNo === '-' ? '' : existing.partNo;
+      } else {
+        document.getElementById('bayFormTitle').textContent = isStagingNew ? '📦 รับสินค้าเข้าจุดพักงาน' : '+ วางสินค้าลง Bay ว่าง';
+        document.getElementById('bayFormSub').textContent = isStagingNew ? 'จุดพักงานชั่วคราว (STAGING)' : formatSlotLocation(slotKey);
+        fCustomer.value = '';
+        fPartNo.value = '';
+      }
+
+      // Compatible staging items picker when clicking empty Rack Bay
+      const pullBanner = document.getElementById('pullFromStagingBanner');
+      const pickerList = document.getElementById('stagingPickerList');
+      pickerList.classList.add('hidden');
+      const compatibleStaging = (!parsed.isStaging && mode === 'add' && !existing)
+        ? getStagingEntries().filter(s => s.entry.itemType === levelAllowed)
+        : [];
+
+      if (compatibleStaging.length > 0) {
+        pullBanner.classList.remove('hidden');
+        pickerList.innerHTML = compatibleStaging.map(s => `
+          <div class="bg-white border border-purple-200 rounded-xl p-2 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-xs font-extrabold text-slate-900 truncate">${escapeHtml(s.entry.customer)} • ${escapeHtml(s.entry.partNo)}</div>
+              <div class="text-[10px] text-slate-500">${escapeHtml(formatSlotLocation(s.slotKey))} • ${getItemTypeShort(s.entry.itemType)}</div>
+            </div>
+            <button type="button" data-pull-stg="${escapeHtml(s.slotKey)}"
+              class="bg-purple-600 hover:bg-purple-700 text-white rounded-lg px-2.5 py-1 text-[11px] font-extrabold shrink-0">
+              วางช่องนี้
+            </button>
+          </div>
+        `).join('');
+
+        pickerList.querySelectorAll('[data-pull-stg]').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const stgKey = btn.dataset.pullStg;
+            const stgEntry = inventory[stgKey];
+            if (!stgEntry) return;
+            inventory[slotKey] = { ...stgEntry, updatedAt: new Date().toISOString() };
+            delete inventory[stgKey];
+            closeBayFormModal();
+            await syncMultipleSlots([stgKey, slotKey]);
+            showToast(`ดึง ${stgEntry.partNo} จากจุดพักงานขึ้น Rack เรียบร้อย`, 'success');
+          });
+        });
+      } else {
+        pullBanner.classList.add('hidden');
+      }
+
+      document.getElementById('bayFormModal').classList.remove('hidden');
+      setTimeout(() => fCustomer.focus(), 60);
+    }
+
+    function closeBayFormModal() {
+      document.getElementById('bayFormModal').classList.add('hidden');
+    }
+
+    document.getElementById('btnToggleStagingPicker').addEventListener('click', () => {
+      document.getElementById('stagingPickerList').classList.toggle('hidden');
+    });
+
+    document.getElementById('bayForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errBox = document.getElementById('bayFormError');
+      errBox.classList.add('hidden');
+
+      const customer = cleanStr(document.getElementById('fCustomer').value);
+      const partNo = cleanStr(document.getElementById('fPartNo').value);
+      if (!customer || !partNo) {
+        errBox.textContent = 'กรุณากรอก CUSTOMER และ PART NO. ให้ครบถ้วน';
+        errBox.classList.remove('hidden');
+        return;
+      }
+
+      const targetKey = bayFormState.isStagingNew ? nextStagingSlotKey() : bayFormState.slotKey;
+      const parsed = parseSlotKey(targetKey);
+      const itemType = parsed.isStaging
+        ? normalizeItemType(document.getElementById('fItemType').value)
+        : (getAllowedTypeForLevel(parsed.level) || 'PALLET');
+
+      inventory[targetKey] = { customer, partNo, itemType, updatedAt: new Date().toISOString() };
+      closeBayFormModal();
+      await syncSingleSlot(targetKey);
+      showToast(bayFormState.isStagingNew ? 'บันทึกเข้าจุดพักงานเรียบร้อย' : 'บันทึกข้อมูลลง Bay เรียบร้อย', 'success');
+    });
+
+    /*************************************************************************
+     * 12. MODAL 4: MOVE / SWAP BAY (ENFORCING PALLET L2-3 / DRUM L1)
+     *************************************************************************/
+    function initMoveDropdowns() {
+      document.getElementById('moveRow').innerHTML = ROW_LETTERS.map(l => `<option value="${l}">ROW ${l}</option>`).join('');
+      document.getElementById('moveRackNum').innerHTML = Array.from({ length: RACKS_PER_ROW }, (_, i) => `<option value="${i + 1}">Rack ${i + 1}</option>`).join('');
+    }
+
+    function openMoveModal(sourceSlotKey) {
+      const src = inventory[sourceSlotKey];
+      if (!src) return;
+      moveState = { sourceSlotKey };
+      const parsed = parseSlotKey(sourceSlotKey);
+
+      document.getElementById('moveModalTitle').textContent = parsed.isStaging ? '⇄ ย้ายจากจุดพักงานขึ้น Rack' : '⇄ ย้าย / สลับตำแหน่ง Bay';
+      document.getElementById('moveModalSource').textContent = `ต้นทาง: ${formatSlotLocation(sourceSlotKey)} • ${src.customer} / ${src.partNo} (${getItemTypeShort(src.itemType)})`;
+      document.getElementById('moveSwapCheck').checked = false;
+      document.getElementById('moveStagingBox').classList.toggle('hidden', parsed.isStaging);
+
+      if (!parsed.isStaging && rackMap[parsed.rackId]) {
+        const r = rackMap[parsed.rackId];
+        document.getElementById('moveRow').value = r.row;
+        document.getElementById('moveRackNum').value = String(r.num);
+        document.getElementById('moveLevel').value = parsed.level;
+        document.getElementById('moveBayPos').value = parsed.pos;
+      } else {
+        document.getElementById('moveRow').value = 'A';
+        document.getElementById('moveRackNum').value = '1';
+        document.getElementById('moveLevel').value = src.itemType === 'DRUM' ? 'L1' : 'L3';
+        document.getElementById('moveBayPos').value = 'B1';
+      }
+
+      evaluateMoveDestination();
+      document.getElementById('moveModal').classList.remove('hidden');
+    }
+
+    function closeMoveModal() {
+      document.getElementById('moveModal').classList.add('hidden');
+    }
+
+    function getSelectedMoveDestKey() {
+      const row = document.getElementById('moveRow').value;
+      const num = document.getElementById('moveRackNum').value;
+      const lv = document.getElementById('moveLevel').value;
+      const bp = document.getElementById('moveBayPos').value;
+      return makeSlotKey(`${row}${num}`, lv, bp);
+    }
+
+    function evaluateMoveDestination() {
+      const srcKey = moveState.sourceSlotKey;
+      const src = inventory[srcKey];
+      const destKey = getSelectedMoveDestKey();
+      const dest = inventory[destKey];
+      const destLevel = document.getElementById('moveLevel').value;
+      const allowedType = getAllowedTypeForLevel(destLevel);
+
+      const statusBox = document.getElementById('moveStatusBox');
+      const swapWrap = document.getElementById('moveSwapWrap');
+      const swapCheck = document.getElementById('moveSwapCheck');
+      const confirmBtn = document.getElementById('btnConfirmMove');
+
+      if (!src) { confirmBtn.disabled = true; return; }
+
+      if (destKey === srcKey) {
+        swapWrap.classList.add('hidden');
+        swapCheck.checked = false;
+        confirmBtn.disabled = true;
+        statusBox.className = 'rounded-2xl p-3.5 text-xs border bg-slate-100 border-slate-300 text-slate-600';
+        statusBox.innerHTML = '<b>ตำแหน่งเดิม:</b> กรุณาเลือก Bay ปลายทางอื่น';
+        return;
+      }
+
+      // Enforce Pallet (L2-L3) vs Drum (L1) rule
+      if (src.itemType !== allowedType) {
+        swapWrap.classList.add('hidden');
+        swapCheck.checked = false;
+        confirmBtn.disabled = true;
+        statusBox.className = 'rounded-2xl p-3.5 text-xs border bg-rose-50 border-rose-300 text-rose-900';
+        statusBox.innerHTML = src.itemType === 'DRUM'
+          ? '<b>⛔ ผิดกติกาชั้นวาง:</b> สินค้าชนิด <b>ถัง / TANK</b> วางได้เฉพาะ <b>ชั้นพื้น (ชั้นที่ 1)</b> เท่านั้น'
+          : '<b>⛔ ผิดกติกาชั้นวาง:</b> สินค้าแบบ <b>พาเลท</b> วางได้เฉพาะ <b>ชั้นที่ 2 และชั้นที่ 3</b> เท่านั้น';
+        return;
+      }
+
+      if (!dest) {
+        swapWrap.classList.add('hidden');
+        swapCheck.checked = false;
+        confirmBtn.disabled = false;
+        statusBox.className = 'rounded-2xl p-3.5 text-xs border bg-emerald-50 border-emerald-300 text-emerald-900';
+        statusBox.innerHTML = `<b>✅ ปลายทางว่าง (${escapeHtml(formatSlotLocation(destKey))})</b><br/>พร้อมย้ายเข้าวางได้ทันที`;
+        return;
+      }
+
+      const canSwap = !srcKey.startsWith('STAGING|') && dest.itemType === src.itemType;
+      if (canSwap) {
+        swapWrap.classList.remove('hidden');
+        confirmBtn.disabled = !swapCheck.checked;
+      } else {
+        swapWrap.classList.add('hidden');
+        swapCheck.checked = false;
+        confirmBtn.disabled = true;
+      }
+
+      statusBox.className = 'rounded-2xl p-3.5 text-xs border bg-rose-50 border-rose-300 text-rose-900 space-y-1';
+      statusBox.innerHTML = `
+        <div class="font-extrabold">⛔ ปลายทางไม่ว่าง: ${escapeHtml(dest.customer)} • ${escapeHtml(dest.partNo)}</div>
+        <div>${canSwap ? 'เลือก Bay ว่างอื่น หรือติ๊ก "สลับตำแหน่งทั้ง 2 Bay (Swap)"' : 'กรุณาเลือก Bay ว่างอื่น'}</div>
+      `;
+    }
+
+    ['moveRow', 'moveRackNum', 'moveLevel', 'moveBayPos', 'moveSwapCheck'].forEach(id => {
+      document.getElementById(id).addEventListener('change', evaluateMoveDestination);
+    });
+
+    document.getElementById('btnConfirmMove').addEventListener('click', async () => {
+      const srcKey = moveState.sourceSlotKey;
+      const destKey = getSelectedMoveDestKey();
+      const src = inventory[srcKey];
+      const dest = inventory[destKey];
+      if (!src || srcKey === destKey) return;
+
+      if (!dest) {
+        inventory[destKey] = { ...src, updatedAt: new Date().toISOString() };
+        delete inventory[srcKey];
+        closeMoveModal();
+        await syncMultipleSlots([srcKey, destKey]);
+        showToast(`ย้ายไปยัง ${formatSlotLocation(destKey)} เรียบร้อย`, 'success');
+      } else if (document.getElementById('moveSwapCheck').checked && !srcKey.startsWith('STAGING|')) {
+        const tmp = { ...dest, updatedAt: new Date().toISOString() };
+        inventory[destKey] = { ...src, updatedAt: new Date().toISOString() };
+        inventory[srcKey] = tmp;
+        closeMoveModal();
+        await syncMultipleSlots([srcKey, destKey]);
+        showToast('สลับตำแหน่งทั้ง 2 Bay เรียบร้อย', 'success');
+      }
+    });
+
+    document.getElementById('btnMoveToStaging').addEventListener('click', () => {
+      const srcKey = moveState.sourceSlotKey;
+      const src = inventory[srcKey];
+      if (!src) return;
+      openConfirm(
+        'ยืนยันส่งเข้าจุดพักงาน (STAGING)',
+        `ต้องการย้าย ${src.customer} • ${src.partNo}\nจาก ${formatSlotLocation(srcKey)} ไปพักไว้ในจุดพักงานใช่หรือไม่?`,
+        async () => {
+          const stgKey = nextStagingSlotKey();
+          inventory[stgKey] = { ...src, updatedAt: new Date().toISOString() };
+          delete inventory[srcKey];
+          closeMoveModal();
+          await syncMultipleSlots([srcKey, stgKey]);
+          showToast('ย้ายเข้าจุดพักงานเรียบร้อย', 'success');
+        },
+        'ยืนยันส่งเข้าจุดพักงาน',
+        'bg-purple-600 hover:bg-purple-700'
+      );
+    });
+
+    /*************************************************************************
+     * 13. MODAL 5: STAGING ZONE MANAGER (EMPTY BY DEFAULT)
+     *************************************************************************/
+    function openStagingModal() {
+      renderStagingModal();
+      document.getElementById('stagingModal').classList.remove('hidden');
+    }
+
+    function closeStagingModal() {
+      document.getElementById('stagingModal').classList.add('hidden');
+    }
+
+    function renderStagingModal() {
+      const allEntries = getStagingEntries();
+      const pCount = allEntries.filter(x => x.entry.itemType === 'PALLET').length;
+      const dCount = allEntries.filter(x => x.entry.itemType === 'DRUM').length;
+      document.getElementById('stagingModalSub').textContent = `พักอยู่ ${allEntries.length} รายการ (🟧 พาเลท ${pCount} • 🟦 ถัง ${dCount})`;
+      document.getElementById('btnClearStagingAll').disabled = allEntries.length === 0;
+
+      const custSel = document.getElementById('stagingCustomerFilter');
+      const prevCust = custSel.value || 'ALL';
+      const customers = Array.from(new Set(allEntries.map(x => x.entry.customer).filter(Boolean))).sort();
+      custSel.innerHTML = `<option value="ALL">ลูกค้าทั้งหมด</option>` +
+        customers.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+      if (customers.includes(prevCust)) custSel.value = prevCust;
+
+      const q = cleanStr(document.getElementById('stagingSearchInput').value).toLowerCase();
+      const fCust = custSel.value;
+      const fType = document.getElementById('stagingTypeFilter').value;
+
+      const filtered = allEntries.filter(x => {
+        if (fCust !== 'ALL' && x.entry.customer !== fCust) return false;
+        if (fType !== 'ALL' && x.entry.itemType !== fType) return false;
+        if (q && !`${x.entry.customer} ${x.entry.partNo}`.toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      const listEl = document.getElementById('stagingList');
+      if (allEntries.length === 0) {
+        listEl.innerHTML = `
+          <div class="bg-white border-2 border-dashed border-purple-200 rounded-2xl p-8 text-center text-slate-500 text-xs">
+            จุดพักงานว่างอยู่<br/>กดปุ่ม "+ รับเข้าจุดพักงาน" หรือย้ายสินค้าจาก Rack มาพักชั่วคราวที่นี่ได้
+          </div>
+        `;
+        return;
+      }
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<div class="text-center text-xs text-slate-500 py-6">ไม่พบรายการที่ตรงกับตัวกรอง</div>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(x => `
+        <div class="bg-white border border-purple-200 rounded-2xl p-3 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-purple-100 text-purple-900">${escapeHtml(parseSlotKey(x.slotKey).pos)}</span>
+              <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg ${x.entry.itemType === 'DRUM' ? 'bg-sky-100 text-sky-800' : 'bg-amber-100 text-amber-800'}">${getItemTypeShort(x.entry.itemType)}</span>
+              <span class="text-xs font-bold text-slate-600">${escapeHtml(x.entry.customer)}</span>
+            </div>
+            <div class="text-sm font-extrabold text-slate-900 truncate mt-0.5">${escapeHtml(x.entry.partNo)}</div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" data-stg-move="${escapeHtml(x.slotKey)}" class="bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl px-3 py-1.5 text-xs font-extrabold shadow">⇄ ย้ายขึ้น Rack</button>
+            <button type="button" data-stg-del="${escapeHtml(x.slotKey)}" class="bg-rose-100 hover:bg-rose-200 text-rose-700 rounded-xl px-2.5 py-1.5 text-xs font-bold">🗑️</button>
+          </div>
+        </div>
+      `).join('');
+
+      listEl.querySelectorAll('[data-stg-move]').forEach(btn => {
+        btn.addEventListener('click', () => openMoveModal(btn.dataset.stgMove));
+      });
+      listEl.querySelectorAll('[data-stg-del]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const sk = btn.dataset.stgDel;
+          const e = inventory[sk];
+          if (!e) return;
+          openConfirm(
+            'ลบรายการจากจุดพักงาน',
+            `ต้องการลบ ${e.customer} • ${e.partNo} ออกจากจุดพักงานใช่หรือไม่?`,
+            async () => {
+              delete inventory[sk];
+              await syncSingleSlot(sk);
+              showToast('ลบรายการออกจากจุดพักงานเรียบร้อย', 'success');
+            },
+            'ยืนยันลบ',
+            'bg-rose-600 hover:bg-rose-700'
+          );
+        });
+      });
+    }
+
+    /*************************************************************************
+     * 14. MODAL 6: MULTI-FILE IMPORT (.PDF / .XLSX / .CSV)
+     *************************************************************************/
+    function openXlsxModal() {
+      document.getElementById('xlsxModal').classList.remove('hidden');
+    }
+
+    function closeXlsxModal() {
+      document.getElementById('xlsxModal').classList.add('hidden');
+    }
+
+    function downloadTemplateXlsx() {
+      if (typeof XLSX === 'undefined') {
+        showToast('กำลังโหลดไลบรารี Excel กรุณาลองใหม่อีกครั้ง', 'warning');
+        return;
+      }
+      const sampleRows = [
+        ['part_no', 'PACKAGING', "Q'TY", 'CUSTOMER', 'STORAGE (PKG/SET)', 'STORAGE (BAY/SET)'],
+        ['1WAB1-16521', 'PALLET', 1, 'KUBOTA', 1, 2],
+        ['333335-51040-09-B', 'TANK', 3, 'AIAT', 2, 1],
+        ['16093-31562', 'TANK', 3, 'AIZEN', 4, 1]
+      ];
+      const ws = XLSX.utils.aoa_to_sheet(sampleRows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'SLOTTING_MISSION');
+      XLSX.writeFile(wb, 'EFT_Slotting_Template.xlsx');
+      showToast('ดาวน์โหลดไฟล์เทมเพลตเรียบร้อย', 'success');
+    }
+
+    // Parse PDF tables using X-coordinate column anchors (handles spaces inside names, 2-line headers & multi-page PDFs)
+    async function extractRowsFromPdfFile(file) {
+      if (typeof pdfjsLib === 'undefined') {
+        throw new Error('ไม่พบไลบรารี PDF.js (ตรวจสอบการเชื่อมต่ออินเทอร์เน็ต)');
+      }
+      const buf = await file.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+      const allRawLines = [];
+
+      for (let p = 1; p <= pdf.numPages; p++) {
+        const page = await pdf.getPage(p);
+        const content = await page.getTextContent();
+        const pageLines = [];
+
+        content.items.forEach(item => {
+          const text = cleanStr(item.str);
+          if (!text) return;
+          const x = item.transform[4];
+          const y = item.transform[5];
+          const w = Math.max(item.width || 0, text.length * 4.2);
+          let line = pageLines.find(l => Math.abs(l.y - y) < 3.8);
+          if (!line) {
+            line = { page: p, y, tokens: [] };
+            pageLines.push(line);
+          }
+          line.tokens.push({ x, endX: x + w, cx: x + w / 2, text });
+        });
+
+        pageLines.sort((a, b) => b.y - a.y);
+        pageLines.forEach(l => {
+          l.tokens.sort((a, b) => a.x - b.x);
+          // Merge only tightly adjacent text fragments within the same cell (e.g. "THAI" + "KYOWA")
+          const cells = [];
+          l.tokens.forEach(tk => {
+            const prev = cells[cells.length - 1];
+            if (prev && (tk.x - prev.endX) < 6.5) {
+              prev.text = `${prev.text} ${tk.text}`.replace(/\s+/g, ' ').trim();
+              prev.endX = Math.max(prev.endX, tk.endX);
+              prev.cx = (prev.x + prev.endX) / 2;
+            } else {
+              cells.push({ x: tk.x, endX: tk.endX, cx: tk.cx, text: tk.text });
+            }
+          });
+          if (cells.length >= 2) allRawLines.push({ page: p, y: l.y, cells });
+        });
+      }
+
+      if (allRawLines.length < 2) {
+        throw new Error('ไม่พบตารางข้อมูลในไฟล์ PDF นี้ (อาจเป็นไฟล์ภาพสแกน)');
+      }
+
+      // Locate header line
+      const isHeaderLike = (line) => {
+        const joined = line.cells.map(c => c.text).join(' ').toLowerCase();
+        return joined.includes('part') || (joined.includes('customer') && (joined.includes('packaging') || joined.includes('qty') || joined.includes("q'ty")));
+      };
+      let headerIdx = allRawLines.findIndex(isHeaderLike);
+      if (headerIdx < 0) headerIdx = 0;
+
+      // Clone header cells and optionally merge wrapped 2nd header line (e.g. "(TANK/SET)", "(BAY/SET)")
+      const headerCells = allRawLines[headerIdx].cells.map(c => ({ ...c }));
+      let dataStartIdx = headerIdx + 1;
+      if (dataStartIdx < allRawLines.length) {
+        const nextLine = allRawLines[dataStartIdx];
+        const samePage = nextLine.page === allRawLines[headerIdx].page;
+        const closeY = Math.abs(allRawLines[headerIdx].y - nextLine.y) < 18;
+        const nextText = nextLine.cells.map(c => c.text).join(' ').toLowerCase();
+        const looksLikeSubHeader = /\((tank|pallet|package|packaging|bay|set)|\/set|bay use/i.test(nextText);
+        if (samePage && closeY && looksLikeSubHeader) {
+          nextLine.cells.forEach(sub => {
+            let bestIdx = 0;
+            let bestDist = Infinity;
+            headerCells.forEach((hc, hi) => {
+              const d = Math.abs(hc.cx - sub.cx);
+              if (d < bestDist) { bestDist = d; bestIdx = hi; }
+            });
+            headerCells[bestIdx].text = `${headerCells[bestIdx].text} ${sub.text}`.trim();
+            headerCells[bestIdx].x = Math.min(headerCells[bestIdx].x, sub.x);
+            headerCells[bestIdx].endX = Math.max(headerCells[bestIdx].endX, sub.endX);
+            headerCells[bestIdx].cx = (headerCells[bestIdx].x + headerCells[bestIdx].endX) / 2;
+          });
+          dataStartIdx++;
+        }
+      }
+
+      // Compute X boundaries between adjacent header columns
+      headerCells.sort((a, b) => a.x - b.x);
+      const colBounds = [];
+      for (let i = 0; i < headerCells.length - 1; i++) {
+        const cur = headerCells[i];
+        const nxt = headerCells[i + 1];
+        const mid = cur.endX <= nxt.x ? (cur.endX + nxt.x) / 2 : (cur.cx + nxt.cx) / 2;
+        colBounds.push(mid);
+      }
+
+      const headers = headerCells.map(c => c.text);
+      const rows = [];
+
+      for (let li = dataStartIdx; li < allRawLines.length; li++) {
+        const line = allRawLines[li];
+        if (isHeaderLike(line)) continue; // Skip repeated headers on Page 2+
+
+        // Map cells into header columns using X boundaries
+        const rowArr = new Array(headers.length).fill('');
+        line.cells.forEach(cell => {
+          let colIdx = 0;
+          while (colIdx < colBounds.length && cell.cx > colBounds[colIdx]) colIdx++;
+          rowArr[colIdx] = rowArr[colIdx] ? `${rowArr[colIdx]} ${cell.text}` : cell.text;
+        });
+        if (rowArr.some(v => cleanStr(v) !== '')) rows.push(rowArr);
+      }
+
+      return { headers, rows };
+    }
+
+    function autoDetectMapping(headers) {
+      const lower = headers.map(h => cleanStr(h).toLowerCase());
+      const findIdx = (patterns, exclude = []) => lower.findIndex((h, idx) =>
+        !exclude.includes(idx) && patterns.some(p => h.includes(p))
+      );
+
+      const iPart = findIdx(['part_no', 'part no', 'part', 'รหัส']);
+      const iCust = findIdx(['customer', 'ลูกค้า', 'cust'], [iPart]);
+      const iType = findIdx(['packaging', 'type', 'ชนิด', 'บรรจุ'], [iPart, iCust]);
+      const iQty  = findIdx(["q'ty", 'qty', 'จำนวน'], [iPart, iCust]);
+      const iBay  = findIdx(['bay/set', 'bay use', 'bay'], [iPart, iCust]);
+      const iPkg  = findIdx(['tank/set', 'pallet/set', 'packaging/set', 'pkg/set', '/set'], [iPart, iCust, iBay]);
+
+      return {
+        iCust: iCust >= 0 ? iCust : Math.min(3, Math.max(0, headers.length - 1)),
+        iPart: iPart >= 0 ? iPart : 0,
+        iType: iType >= 0 ? iType : -1,
+        iQty:  iQty >= 0 ? iQty : -1,
+        iPkg:  iPkg >= 0 ? iPkg : -1,
+        iBay:  iBay >= 0 ? iBay : -1
+      };
+    }
+
+    function extractNumericToken(rawVal) {
+      const s = cleanStr(rawVal).replace(/,/g, '');
+      if (!s) return NaN;
+      const direct = Number(s);
+      if (!Number.isNaN(direct)) return direct;
+      const m = s.match(/-?\d+(\.\d+)?/);
+      return m ? Number(m[0]) : NaN;
+    }
+
+    function parseRowsWithMapping(rows, mapping, fileName) {
+      const { iCust, iPart, iType, iQty, iPkg, iBay } = mapping;
+      const parsed = [];
+
+      rows.forEach(row => {
+        const customer = cleanStr(row[iCust]);
+        const partNo = cleanStr(row[iPart]);
+        if (!partNo) return;
+        if (/^(part[_\s-]*no\.?|total|grand\s*total|sum|รวม|ลำดับ)$/i.test(partNo)) return;
+        if (/^(customer|ลูกค้า)$/i.test(customer)) return;
+
+        // Smart type detection (handles merged cells like "PALLET 2" or "TANK 1" in ITO PDF)
+        let rawType = iType >= 0 ? cleanStr(row[iType]) : '';
+        if (!/(pallet|tank|drum|พาเลท|ถัง|mesh)/i.test(rawType)) {
+          const qtyCellStr = iQty >= 0 ? cleanStr(row[iQty]) : '';
+          if (/(pallet|tank|drum|พาเลท|ถัง|mesh)/i.test(qtyCellStr)) rawType = qtyCellStr;
+          else rawType = row.join(' ');
+        }
+        const itemType = normalizeItemType(rawType);
+
+        // Smart quantity detection (handles merged "PALLET 2" or explicit 0 rows like AIAT 336394-15090-71)
+        let qty = 1;
+        if (iQty >= 0) {
+          let parsedQty = extractNumericToken(row[iQty]);
+          if (Number.isNaN(parsedQty) && iType >= 0) {
+            parsedQty = extractNumericToken(row[iType]);
+          }
+          if (Number.isNaN(parsedQty)) return;
+          if (parsedQty <= 0) return; // Skip Q'TY = 0 rows
+          qty = parsedQty;
+        }
+
+        const rawPkg = iPkg >= 0 ? extractNumericToken(row[iPkg]) : 1;
+        const rawBay = iBay >= 0 ? extractNumericToken(row[iBay]) : 1;
+        const pkgPerSet = !Number.isNaN(rawPkg) && rawPkg > 0 ? rawPkg : 1;
+        const bayPerSet = !Number.isNaN(rawBay) && rawBay > 0 ? rawBay : 1;
+
+        const sets = Math.ceil(qty / Math.max(0.001, pkgPerSet));
+        const requiredBays = Math.max(1, Math.ceil(sets * bayPerSet));
+
+        parsed.push({
+          id: uid(),
+          customer: customer || '-',
+          partNo,
+          itemType,
+          qty,
+          pkgPerSet,
+          bayPerSet,
+          requiredBays,
+          sourceGroup: fileName
+        });
+      });
+
+      return parsed;
+    }
+
+    function getAllImportedItems() {
+      const all = [];
+      importState.files.forEach(f => {
+        if (!f.error && Array.isArray(f.items)) {
+          f.items.forEach(item => all.push(item));
+        }
+      });
+      return all;
+    }
+
+    function syncMappingControlsForActiveFile() {
+      const fileObj = importState.files.find(f => f.id === importState.activeFileId) || importState.files.find(f => !f.error);
+      const titleEl = document.getElementById('xlsxMappingFileTitle');
+      const controlsEl = document.getElementById('xlsxMappingControls');
+
+      if (!fileObj || fileObj.error) {
+        titleEl.textContent = '⚙️ ไม่มีไฟล์ที่พร้อมปรับคอลัมน์';
+        controlsEl.classList.add('hidden');
+        return;
+      }
+
+      importState.activeFileId = fileObj.id;
+      titleEl.textContent = `⚙️ คอลัมน์ของไฟล์: ${fileObj.fileName} (${fileObj.items.length} Part)`;
+
+      const opts = (allowNone) =>
+        (allowNone ? '<option value="-1">-- ไม่ใช้ / ค่าเริ่มต้น --</option>' : '') +
+        fileObj.headers.map((h, i) => `<option value="${i}">${escapeHtml(h || `คอลัมน์ ${i + 1}`)}</option>`).join('');
+
+      document.getElementById('mapColCustomer').innerHTML = opts(false);
+      document.getElementById('mapColPart').innerHTML = opts(false);
+      document.getElementById('mapColType').innerHTML = opts(true);
+      document.getElementById('mapColQty').innerHTML = opts(true);
+      document.getElementById('mapColPkgPerSet').innerHTML = opts(true);
+      document.getElementById('mapColBayPerSet').innerHTML = opts(true);
+
+      document.getElementById('mapColCustomer').value = String(fileObj.mapping.iCust);
+      document.getElementById('mapColPart').value = String(fileObj.mapping.iPart);
+      document.getElementById('mapColType').value = String(fileObj.mapping.iType);
+      document.getElementById('mapColQty').value = String(fileObj.mapping.iQty);
+      document.getElementById('mapColPkgPerSet').value = String(fileObj.mapping.iPkg);
+      document.getElementById('mapColBayPerSet').value = String(fileObj.mapping.iBay);
+    }
+
+    function renderMultiImportUI() {
+      const section = document.getElementById('xlsxMappingSection');
+      const statusEl = document.getElementById('xlsxFileStatus');
+
+      if (importState.files.length === 0) {
+        section.classList.add('hidden');
+        statusEl.textContent = 'ยังไม่ได้เลือกไฟล์';
+        document.getElementById('btnConfirmImportXlsx').disabled = true;
+        return;
+      }
+
+      section.classList.remove('hidden');
+      document.getElementById('xlsxFilesCountLabel').textContent = `รายการไฟล์ที่เลือก (${importState.files.length} ไฟล์) — แตะชื่อไฟล์เพื่อปรับคอลัมน์`;
+
+      // Render file queue pills
+      const filesListEl = document.getElementById('xlsxFilesList');
+      filesListEl.innerHTML = importState.files.map(f => {
+        const isActive = f.id === importState.activeFileId;
+        const bays = f.items.reduce((acc, it) => acc + it.requiredBays, 0);
+        const pillCls = f.error
+          ? 'bg-rose-50 border-rose-300 text-rose-800'
+          : (isActive ? 'bg-amber-100 border-amber-500 text-slate-900 ring-2 ring-amber-300' : 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-800');
+        return `
+          <div class="inline-flex items-center gap-1.5 border rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition ${pillCls}">
+            <button type="button" data-select-import-file="${escapeHtml(f.id)}" class="flex items-center gap-1.5 text-left">
+              <span>${f.fileName.toLowerCase().endsWith('.pdf') ? '📄' : '📗'}</span>
+              <span class="max-w-[160px] truncate">${escapeHtml(f.fileName)}</span>
+              <span class="text-[10px] ${f.error ? 'text-rose-600' : 'text-emerald-700'} font-extrabold">
+                ${f.error ? '❌ ผิดพลาด' : `${f.items.length} Part • ${bays} Bay`}
+              </span>
+            </button>
+            <button type="button" data-remove-import-file="${escapeHtml(f.id)}" title="ลบไฟล์นี้ออก"
+              class="w-4 h-4 rounded-full bg-slate-300/70 hover:bg-rose-500 hover:text-white flex items-center justify-center text-[10px] transition">✕</button>
+          </div>
+        `;
+      }).join('');
+
+      filesListEl.querySelectorAll('[data-select-import-file]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          importState.activeFileId = btn.dataset.selectImportFile;
+          document.getElementById('xlsxMappingControls').classList.remove('hidden');
+          syncMappingControlsForActiveFile();
+          renderMultiImportUI();
+        });
+      });
+
+      filesListEl.querySelectorAll('[data-remove-import-file]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const rid = btn.dataset.removeImportFile;
+          importState.files = importState.files.filter(f => f.id !== rid);
+          if (importState.activeFileId === rid) {
+            importState.activeFileId = importState.files[0] ? importState.files[0].id : null;
+          }
+          if (importState.previewFileFilter === rid) importState.previewFileFilter = 'ALL';
+          syncMappingControlsForActiveFile();
+          renderMultiImportUI();
+        });
+      });
+
+      // Populate preview file filter
+      const filterSel = document.getElementById('xlsxPreviewFilterFile');
+      filterSel.innerHTML = `<option value="ALL">ดูตัวอย่าง: ทุกไฟล์รวมกัน (${importState.files.length} ไฟล์)</option>` +
+        importState.files.filter(f => !f.error).map(f =>
+          `<option value="${escapeHtml(f.id)}">${escapeHtml(f.fileName)} (${f.items.length} Part)</option>`
+        ).join('');
+      if (importState.previewFileFilter !== 'ALL' && importState.files.some(f => f.id === importState.previewFileFilter)) {
+        filterSel.value = importState.previewFileFilter;
+      } else {
+        importState.previewFileFilter = 'ALL';
+        filterSel.value = 'ALL';
+      }
+
+      // Compute combined capacity across all valid files
+      const allItems = getAllImportedItems();
+      let totalPallet = 0;
+      let totalDrum = 0;
+      allItems.forEach(it => {
+        if (it.itemType === 'DRUM') totalDrum += it.requiredBays;
+        else totalPallet += it.requiredBays;
+      });
+
+      const okPallet = totalPallet <= MAX_PALLET_BAYS;
+      const okDrum = totalDrum <= MAX_DRUM_BAYS;
+      const validFilesCount = importState.files.filter(f => !f.error && f.items.length > 0).length;
+
+      const sumBox = document.getElementById('xlsxCapacitySummary');
+      sumBox.className = `rounded-2xl p-3.5 text-xs border ${(okPallet && okDrum) ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : 'bg-rose-50 border-rose-300 text-rose-900'}`;
+      sumBox.innerHTML = `
+        <div class="font-extrabold">รวมทั้งหมด ${validFilesCount} ไฟล์ • ${allItems.length} Part No. • ใช้พื้นที่ ${(totalPallet + totalDrum).toLocaleString()} Bay</div>
+        <div class="mt-1 flex flex-wrap gap-3">
+          <span>🟧 พาเลท (ชั้น 2–3): <b>${totalPallet} / ${MAX_PALLET_BAYS} Bay</b> ${okPallet ? '✅' : '⚠️ เกินความจุ'}</span>
+          <span>🟦 ถัง/TANK (ชั้นพื้น): <b>${totalDrum} / ${MAX_DRUM_BAYS} Bay</b> ${okDrum ? '✅' : '⚠️ เกินความจุ'}</span>
+        </div>
+      `;
+
+      // Preview table rows (filtered or combined)
+      const visibleItems = importState.previewFileFilter === 'ALL'
+        ? allItems
+        : ((importState.files.find(f => f.id === importState.previewFileFilter) || {}).items || []);
+
+      const tbody = document.getElementById('xlsxPreviewTbody');
+      if (visibleItems.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" class="px-3 py-6 text-center text-slate-400">ไม่พบรายการสินค้าที่อ่านได้ (ลองแตะชื่อไฟล์แล้วปรับการจับคู่คอลัมน์)</td></tr>`;
+      } else {
+        tbody.innerHTML = visibleItems.slice(0, 250).map((item, idx) => `
+          <tr class="hover:bg-slate-50">
+            <td class="px-2.5 py-1.5 text-slate-400">${idx + 1}</td>
+            <td class="px-2.5 py-1.5 text-[10px] font-bold text-slate-500 max-w-[110px] truncate" title="${escapeHtml(item.sourceGroup || '')}">${escapeHtml(item.sourceGroup || '-')}</td>
+            <td class="px-2.5 py-1.5 font-bold text-slate-700">${escapeHtml(item.customer)}</td>
+            <td class="px-2.5 py-1.5 font-extrabold text-slate-900">${escapeHtml(item.partNo)}</td>
+            <td class="px-2.5 py-1.5">${getItemTypeShort(item.itemType)}</td>
+            <td class="px-2.5 py-1.5 text-right font-mono">${item.qty}</td>
+            <td class="px-2.5 py-1.5 text-right font-extrabold text-blue-700">${item.requiredBays}</td>
+          </tr>
+        `).join('') + (visibleItems.length > 250
+          ? `<tr><td colspan="7" class="px-3 py-2 text-center text-[11px] font-bold text-slate-500 bg-slate-50">... และอีก ${visibleItems.length - 250} รายการ (จะนำเข้าครบทั้งหมด ${visibleItems.length} รายการ)</td></tr>`
+          : '');
+      }
+
+      const confirmBtn = document.getElementById('btnConfirmImportXlsx');
+      confirmBtn.disabled = allItems.length === 0;
+      confirmBtn.textContent = allItems.length > 0
+        ? `✅ นำเข้าทั้งหมด (${validFilesCount} ไฟล์ • ${allItems.length} Part No.)`
+        : '✅ นำเข้าสู่โจทย์จัดวาง';
+    }
+
+    async function processImportedFiles(fileList) {
+      const incoming = Array.from(fileList || []);
+      if (incoming.length === 0) return;
+
+      const status = document.getElementById('xlsxFileStatus');
+      let successCount = 0;
+      let failCount = 0;
+
+      for (let i = 0; i < incoming.length; i++) {
+        const file = incoming[i];
+        status.textContent = `กำลังอ่านไฟล์ (${i + 1}/${incoming.length}): ${file.name}...`;
+        try {
+          let headers = [];
+          let rows = [];
+          const lowerName = file.name.toLowerCase();
+
+          if (lowerName.endsWith('.pdf')) {
+            const pdfData = await extractRowsFromPdfFile(file);
+            headers = pdfData.headers;
+            rows = pdfData.rows;
+          } else if (lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls') || lowerName.endsWith('.csv')) {
+            const buf = await file.arrayBuffer();
+            const wb = XLSX.read(buf, { type: 'array' });
+            const ws = wb.Sheets[wb.SheetNames[0]];
+            const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+            const nonEmpty = aoa.filter(r => Array.isArray(r) && r.some(c => cleanStr(c) !== ''));
+            if (nonEmpty.length < 2) throw new Error('ไฟล์มีข้อมูลไม่เพียงพอ');
+            headers = nonEmpty[0].map(c => cleanStr(c));
+            rows = nonEmpty.slice(1);
+          } else {
+            throw new Error('รองรับเฉพาะ .pdf, .xlsx, .xls และ .csv');
+          }
+
+          const mapping = autoDetectMapping(headers);
+          const items = parseRowsWithMapping(rows, mapping, file.name);
+          const fileObj = { id: uid(), fileName: file.name, headers, rows, mapping, items, error: '' };
+          importState.files.push(fileObj);
+          if (!importState.activeFileId) importState.activeFileId = fileObj.id;
+          successCount++;
+        } catch (err) {
+          importState.files.push({
+            id: uid(),
+            fileName: file.name,
+            headers: [],
+            rows: [],
+            mapping: { iCust: 0, iPart: 0, iType: -1, iQty: -1, iPkg: -1, iBay: -1 },
+            items: [],
+            error: err && err.message ? err.message : String(err)
+          });
+          failCount++;
+        }
+      }
+
+      status.textContent = failCount > 0
+        ? `อ่านสำเร็จ ${successCount} ไฟล์, ผิดพลาด ${failCount} ไฟล์ (รวมในชุด ${importState.files.length} ไฟล์)`
+        : `อ่านไฟล์สำเร็จ ${successCount} ไฟล์ (รวมในชุด ${importState.files.length} ไฟล์)`;
+
+      syncMappingControlsForActiveFile();
+      renderMultiImportUI();
+      if (successCount > 0) showToast(`อ่านไฟล์เพิ่มแล้ว ${successCount} ไฟล์`, 'success');
+      if (failCount > 0) showToast(`มี ${failCount} ไฟล์ที่อ่านไม่สำเร็จ`, 'warning');
+    }
+
+    function onActiveFileMappingChanged() {
+      const fileObj = importState.files.find(f => f.id === importState.activeFileId);
+      if (!fileObj || fileObj.error) return;
+      fileObj.mapping = {
+        iCust: Number(document.getElementById('mapColCustomer').value),
+        iPart: Number(document.getElementById('mapColPart').value),
+        iType: Number(document.getElementById('mapColType').value),
+        iQty:  Number(document.getElementById('mapColQty').value),
+        iPkg:  Number(document.getElementById('mapColPkgPerSet').value),
+        iBay:  Number(document.getElementById('mapColBayPerSet').value)
+      };
+      fileObj.items = parseRowsWithMapping(fileObj.rows, fileObj.mapping, fileObj.fileName);
+      document.getElementById('xlsxMappingFileTitle').textContent = `⚙️ คอลัมน์ของไฟล์: ${fileObj.fileName} (${fileObj.items.length} Part)`;
+      renderMultiImportUI();
+    }
+
+    ['mapColCustomer', 'mapColPart', 'mapColType', 'mapColQty', 'mapColPkgPerSet', 'mapColBayPerSet'].forEach(id => {
+      document.getElementById(id).addEventListener('change', onActiveFileMappingChanged);
+    });
+
+    document.getElementById('xlsxMappingToggleBtn').addEventListener('click', () => {
+      document.getElementById('xlsxMappingControls').classList.toggle('hidden');
+    });
+
+    document.getElementById('xlsxPreviewFilterFile').addEventListener('change', (e) => {
+      importState.previewFileFilter = e.target.value;
+      renderMultiImportUI();
+    });
+
+    document.getElementById('btnClearImportFiles').addEventListener('click', () => {
+      importState = { files: [], activeFileId: null, previewFileFilter: 'ALL' };
+      renderMultiImportUI();
+    });
+
+    document.getElementById('xlsxFileInput').addEventListener('change', async (e) => {
+      await processImportedFiles(e.target.files);
+      e.target.value = '';
+    });
+
+    // Drag & Drop multi-file support on drop zone
+    const xlsxDropZone = document.getElementById('xlsxDropZone');
+    xlsxDropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      xlsxDropZone.classList.add('bg-amber-50', 'border-amber-600');
+    });
+    xlsxDropZone.addEventListener('dragleave', () => {
+      xlsxDropZone.classList.remove('bg-amber-50', 'border-amber-600');
+    });
+    xlsxDropZone.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      xlsxDropZone.classList.remove('bg-amber-50', 'border-amber-600');
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        await processImportedFiles(e.dataTransfer.files);
+      }
+    });
+
+    document.getElementById('btnConfirmImportXlsx').addEventListener('click', async () => {
+      const allItems = getAllImportedItems();
+      if (allItems.length === 0) return;
+      const append = document.getElementById('chkImportAppend').checked;
+      const sendToStaging = document.getElementById('chkImportToStaging').checked;
+      const fileCount = importState.files.filter(f => !f.error && f.items.length > 0).length;
+
+      if (append) missionItems = [...missionItems, ...allItems];
+      else missionItems = [...allItems];
+
+      victoryShownForHash = '';
+      saveMissionCache();
+
+      if (sendToStaging) {
+        const addedKeys = [];
+        const nowIso = new Date().toISOString();
+        allItems.forEach(item => {
+          for (let i = 0; i < item.requiredBays; i++) {
+            const sk = nextStagingSlotKey();
+            inventory[sk] = { customer: item.customer, partNo: item.partNo, itemType: item.itemType, updatedAt: nowIso };
+            addedKeys.push(sk);
+          }
+        });
+        await syncMultipleSlots(addedKeys);
+      } else {
+        refreshAllUI();
+      }
+
+      // Reset staging queue in modal after successful import
+      importState = { files: [], activeFileId: null, previewFileFilter: 'ALL' };
+      renderMultiImportUI();
+
+      closeXlsxModal();
+      openMissionDrawer();
+      showToast(`นำเข้าโจทย์ ${fileCount} ไฟล์ (${allItems.length} Part No.) เรียบร้อย`, 'success');
+    });
+
+    /*************************************************************************
+     * 15. BARCODE / QR CAMERA SCANNER
+     *************************************************************************/
+    async function stopScanner() {
+      if (html5QrScanner) {
+        try { await html5QrScanner.stop(); await html5QrScanner.clear(); } catch (_) {}
+        html5QrScanner = null;
+      }
+      document.getElementById('scannerModal').classList.add('hidden');
+    }
+
+    async function openScanner(target) {
+      scannerTarget = target;
+      const modal = document.getElementById('scannerModal');
+      const msg = document.getElementById('scannerMsg');
+      document.getElementById('qrReader').innerHTML = '';
+      msg.textContent = 'กำลังเปิดกล้อง... (ต้องเปิดเว็บผ่าน HTTPS เพื่อให้มือถืออนุญาตใช้กล้อง)';
+      modal.classList.remove('hidden');
+
+      if (typeof Html5Qrcode === 'undefined') {
+        msg.textContent = 'ไม่พบไลบรารีสแกนบาร์โค้ด';
+        return;
+      }
+      try {
+        html5QrScanner = new Html5Qrcode('qrReader');
+        await html5QrScanner.start(
+          { facingMode: 'environment' },
+          { fps: 10, qrbox: { width: 220, height: 140 } },
+          (decodedText) => {
+            const val = cleanStr(decodedText);
+            stopScanner();
+            if (scannerTarget === 'search') {
+              document.getElementById('searchInput').value = val;
+              performSearch(val);
+            } else if (scannerTarget === 'formPart') {
+              document.getElementById('fPartNo').value = val;
+            }
+            showToast(`สแกนสำเร็จ: ${val}`, 'success');
+          },
+          () => {}
+        );
+        msg.textContent = 'เล็งกล้องไปที่บาร์โค้ดหรือ QR Code ของ Part No.';
+      } catch (err) {
+        msg.textContent = `ไม่สามารถเปิดกล้องได้: ${err && err.message ? err.message : err}`;
+      }
+    }
+
+    /*************************************************************************
+     * 16. MOUSE & TOUCH CANVAS INTERACTIONS
+     *************************************************************************/
+    let isDragging = false;
+    let dragMoved = false;
+    let lastPointerX = 0;
+    let lastPointerY = 0;
+    let pinchStartDist = 0;
+    let pinchStartZoom = 1;
+
+    canvas.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      isDragging = true;
+      dragMoved = false;
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (isDragging) {
+        const dx = e.clientX - lastPointerX;
+        const dy = e.clientY - lastPointerY;
+        if (Math.hypot(dx, dy) > 4) dragMoved = true;
+        camera.x -= dx / camera.zoom;
+        camera.y -= dy / camera.zoom;
+        lastPointerX = e.clientX;
+        lastPointerY = e.clientY;
+        document.getElementById('hoverTooltip').classList.add('hidden');
+        return;
+      }
+      if (e.target !== canvas) {
+        hoveredEntity = null;
+        document.getElementById('hoverTooltip').classList.add('hidden');
+        return;
+      }
+      const hit = hitTestCanvas(e.clientX, e.clientY);
+      hoveredEntity = hit;
+      const tip = document.getElementById('hoverTooltip');
+      if (hit && hit.type === 'rack') {
+        const stats = getRackStats(hit.rack.id);
+        tip.innerHTML = `<div class="font-extrabold text-amber-300">Rack ${hit.rack.id}</div><div>ใช้งาน ${stats.occupied}/12 Bay (🟧 ${stats.pallets} • 🟦 ${stats.drums})</div>`;
+        tip.style.left = (e.clientX + 14) + 'px';
+        tip.style.top = (e.clientY + 14) + 'px';
+        tip.classList.remove('hidden');
+      } else if (hit && hit.type === 'staging') {
+        const entries = getStagingEntries();
+        tip.innerHTML = `<div class="font-extrabold text-purple-300">📦 จุดพักงาน (STAGING)</div><div>พักอยู่ ${entries.length} รายการ (แตะเพื่อจัดการ)</div>`;
+        tip.style.left = (e.clientX + 14) + 'px';
+        tip.style.top = (e.clientY + 14) + 'px';
+        tip.classList.remove('hidden');
+      } else {
+        tip.classList.add('hidden');
+      }
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (!isDragging) return;
+      isDragging = false;
+      if (!dragMoved && e.target === canvas) {
+        const hit = hitTestCanvas(e.clientX, e.clientY);
+        if (hit && hit.type === 'rack') openRackModal(hit.rack.id);
+        else if (hit && hit.type === 'staging') openStagingModal();
+      }
+    });
+
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.12 : 0.89;
+      camera.zoom = Math.max(camera.minZoom, Math.min(camera.maxZoom, camera.zoom * factor));
+    }, { passive: false });
+
+    canvas.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) {
+        isDragging = true;
+        dragMoved = false;
+        lastPointerX = e.touches[0].clientX;
+        lastPointerY = e.touches[0].clientY;
+      } else if (e.touches.length === 2) {
+        isDragging = false;
+        dragMoved = true;
+        pinchStartDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        pinchStartZoom = camera.zoom;
+      }
+    }, { passive: true });
+
+    canvas.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 1 && isDragging) {
+        const dx = e.touches[0].clientX - lastPointerX;
+        const dy = e.touches[0].clientY - lastPointerY;
+        if (Math.hypot(dx, dy) > 6) dragMoved = true;
+        camera.x -= dx / camera.zoom;
+        camera.y -= dy / camera.zoom;
+        lastPointerX = e.touches[0].clientX;
+        lastPointerY = e.touches[0].clientY;
+      } else if (e.touches.length === 2 && pinchStartDist > 0) {
+        const dist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        camera.zoom = Math.max(camera.minZoom, Math.min(camera.maxZoom, pinchStartZoom * (dist / pinchStartDist)));
+      }
+    }, { passive: true });
+
+    canvas.addEventListener('touchend', (e) => {
+      if (isDragging && !dragMoved && e.changedTouches.length === 1) {
+        const t = e.changedTouches[0];
+        const hit = hitTestCanvas(t.clientX, t.clientY);
+        if (hit && hit.type === 'rack') openRackModal(hit.rack.id);
+        else if (hit && hit.type === 'staging') openStagingModal();
+      }
+      if (e.touches.length === 0) {
+        isDragging = false;
+        pinchStartDist = 0;
+      }
+    });
+
+    /*************************************************************************
+     * 17. EVENT LISTENERS & BOOTSTRAP
+     *************************************************************************/
+    function wireAllEvents() {
+      // Camera Controls
+      document.getElementById('btnZoomIn').addEventListener('click', () => { camera.zoom = Math.min(camera.maxZoom, camera.zoom * 1.2); });
+      document.getElementById('btnZoomOut').addEventListener('click', () => { camera.zoom = Math.max(camera.minZoom, camera.zoom / 1.2); });
+      document.getElementById('btnResetCam').addEventListener('click', resetCamera);
+
+      // Search & Scanner
+      const searchInput = document.getElementById('searchInput');
+      searchInput.addEventListener('input', (e) => performSearch(e.target.value));
+      document.getElementById('btnClearSearch').addEventListener('click', () => { searchInput.value = ''; performSearch(''); });
+      document.getElementById('btnScanSearch').addEventListener('click', () => openScanner('search'));
+      document.getElementById('btnScanFormPart').addEventListener('click', () => openScanner('formPart'));
+      document.getElementById('btnCloseScanner').addEventListener('click', stopScanner);
+      document.addEventListener('click', (e) => {
+        const dd = document.getElementById('searchDropdown');
+        if (!dd.contains(e.target) && e.target !== searchInput) dd.classList.add('hidden');
+      });
+
+      // Mission Drawer & Filters
+      document.getElementById('btnToggleMission').addEventListener('click', () => {
+        const drawer = document.getElementById('missionDrawer');
+        if (drawer.classList.contains('-translate-x-full')) openMissionDrawer();
+        else closeMissionDrawer();
+      });
+      document.getElementById('btnCloseMissionDrawer').addEventListener('click', closeMissionDrawer);
+      document.getElementById('btnCancelActiveSlot').addEventListener('click', () => setActiveMissionItem(null));
+      document.getElementById('missionFilterInput').addEventListener('input', renderMissionDrawer);
+      document.getElementById('missionFilterCustomer').addEventListener('change', renderMissionDrawer);
+      document.getElementById('missionFilterType').addEventListener('change', renderMissionDrawer);
+      document.getElementById('btnDrawerClearMission').addEventListener('click', () => {
+        if (missionItems.length === 0) return;
+        openConfirm('ล้างรายการโจทย์ทั้งหมด', 'ต้องการล้างรายการโจทย์จัดวางออกใช่หรือไม่? (สินค้าที่วางบน Rack จะไม่ถูกลบ)', () => {
+          missionItems = [];
+          activeMissionItemId = null;
+          victoryShownForHash = '';
+          saveMissionCache();
+          refreshAllUI();
+          showToast('ล้างรายการโจทย์เรียบร้อย', 'info');
+        }, 'ยืนยันล้างโจทย์', 'bg-rose-600 hover:bg-rose-700');
+      });
+
+      // Import XLSX / PDF
+      document.getElementById('btnOpenImport').addEventListener('click', openXlsxModal);
+      document.getElementById('btnDrawerImportXlsx').addEventListener('click', openXlsxModal);
+      document.getElementById('btnCloseXlsx').addEventListener('click', closeXlsxModal);
+      document.getElementById('btnCancelXlsx').addEventListener('click', closeXlsxModal);
+      document.getElementById('btnDownloadTemplateXlsx').addEventListener('click', downloadTemplateXlsx);
+      document.getElementById('btnModalDownloadTemplate').addEventListener('click', downloadTemplateXlsx);
+
+      // Staging Modal
+      document.getElementById('btnOpenStaging').addEventListener('click', openStagingModal);
+      document.getElementById('btnCloseStaging').addEventListener('click', closeStagingModal);
+      document.getElementById('stagingSearchInput').addEventListener('input', renderStagingModal);
+      document.getElementById('stagingCustomerFilter').addEventListener('change', renderStagingModal);
+      document.getElementById('stagingTypeFilter').addEventListener('change', renderStagingModal);
+      document.getElementById('btnAddStagingItem').addEventListener('click', () => openBayFormModal({ mode: 'add', isStagingNew: true }));
+      document.getElementById('btnClearStagingAll').addEventListener('click', () => {
+        const keys = getStagingEntries().map(x => x.slotKey);
+        if (keys.length === 0) return;
+        openConfirm(
+          'ยืนยันล้างจุดพักงานทั้งหมด',
+          `ต้องการลบสินค้าทั้งหมด ${keys.length} รายการออกจากจุดพักงานใช่หรือไม่?\n(สินค้าที่วางบน Rack แล้วจะไม่ถูกลบ)`,
+          async () => {
+            keys.forEach(k => delete inventory[k]);
+            await syncMultipleSlots(keys);
+            showToast('ล้างจุดพักงานเรียบร้อย', 'success');
+          },
+          'ยืนยันล้างจุดพักงาน',
+          'bg-rose-600 hover:bg-rose-700'
+        );
+      });
+
+      // Cloud Sync Modal
+      document.getElementById('btnQuickSync').addEventListener('click', () => cloudPull(true));
+      document.getElementById('btnCloudModal').addEventListener('click', () => {
+        document.getElementById('cloudEnabledToggle').checked = cloudConfig.enabled;
+        document.getElementById('cloudUrlInput').value = cloudConfig.url;
+        document.getElementById('cloudPingLine').classList.add('hidden');
+        updateSyncUI();
+        document.getElementById('cloudModal').classList.remove('hidden');
+      });
+      document.getElementById('btnCloseCloud').addEventListener('click', () => document.getElementById('cloudModal').classList.add('hidden'));
+      document.getElementById('btnResetDefaultUrl').addEventListener('click', () => {
+        document.getElementById('cloudUrlInput').value = DEFAULT_CLOUD_URL;
+        document.getElementById('cloudEnabledToggle').checked = true;
+        showToast('คืนค่าลิงก์เริ่มต้นแล้ว กด "บันทึกการตั้งค่า" เพื่อใช้งาน', 'info');
+      });
+      document.getElementById('btnSaveCloudCfg').addEventListener('click', async () => {
+        cloudConfig.url = cleanStr(document.getElementById('cloudUrlInput').value) || DEFAULT_CLOUD_URL;
+        cloudConfig.enabled = document.getElementById('cloudEnabledToggle').checked;
+        saveCloudConfig();
+        updateSyncUI();
+        if (cloudConfig.enabled) await cloudPull(true);
+        else showToast('บันทึกโหมด Offline เรียบร้อย', 'info');
+      });
+      document.getElementById('btnPingCloud').addEventListener('click', pingCloud);
+      document.getElementById('btnCloudPull').addEventListener('click', () => cloudPull(true));
+      document.getElementById('btnCloudPush').addEventListener('click', () => {
+        openConfirm('ยืนยันส่งข้อมูลทั้งคลังขึ้น Google Sheets', 'ข้อมูลในเครื่องนี้จะถูกบันทึกทับข้อมูลเดิมในแท็บ EFT_STOCK ใช่หรือไม่?', async () => {
+          const ok = await syncEntireInventory();
+          if (ok) showToast('ส่งข้อมูลทั้งคลังขึ้น Google Sheets เรียบร้อย', 'success');
+        }, 'ยืนยันส่งขึ้น Cloud', 'bg-emerald-600 hover:bg-emerald-700');
+      });
+      document.getElementById('btnCloudClearAll').addEventListener('click', () => {
+        openConfirm('ยืนยันล้างสต็อกทั้งหมด', 'คำสั่งนี้จะลบสินค้าทุก Bay บน Rack และจุดพักงานออกจากทั้งเครื่องและ Google Sheets\nยืนยันใช่หรือไม่?', async () => {
+          inventory = {};
+          await syncEntireInventory();
+          showToast('ล้างสต็อกทั้งหมดเรียบร้อย', 'success');
+        }, 'ยืนยันล้างทั้งหมด', 'bg-rose-600 hover:bg-rose-700');
+      });
+
+      // Modal Close Buttons
+      document.getElementById('btnCloseRackModal').addEventListener('click', closeRackModal);
+      document.getElementById('btnCloseBayDetail').addEventListener('click', closeBayDetailModal);
+      document.getElementById('btnCloseBayForm').addEventListener('click', closeBayFormModal);
+      document.getElementById('btnCancelBayForm').addEventListener('click', closeBayFormModal);
+      document.getElementById('btnCloseMove').addEventListener('click', closeMoveModal);
+      document.getElementById('btnCancelMove').addEventListener('click', closeMoveModal);
+      document.getElementById('btnCloseVictory').addEventListener('click', () => document.getElementById('victoryModal').classList.add('hidden'));
+
+      // Confirm Dialog
+      document.getElementById('btnConfirmCancel').addEventListener('click', closeConfirm);
+      document.getElementById('btnConfirmOk').addEventListener('click', async () => {
+        const cb = confirmCallback;
+        closeConfirm();
+        if (typeof cb === 'function') await cb();
+      });
+
+      window.addEventListener('resize', resizeCanvas);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && cloudConfig.enabled) {
+          const now = Date.now();
+          if (now - syncState.lastFocusPullMs > 4000) {
+            syncState.lastFocusPullMs = now;
+            cloudPull(false);
+          }
+        }
+      });
+    }
+
+    window.addEventListener('load', () => {
+      loadLocalState();
+      initMoveDropdowns();
+      wireAllEvents();
+      resizeCanvas();
+      resetCamera();
+      refreshAllUI();
+      requestAnimationFrame(renderLoop);
+
+      if (cloudConfig.enabled) {
+        cloudPull(false);
+      } else {
+        syncState.status = 'offline';
+        updateSyncUI();
+      }
+      setInterval(() => {
+        if (document.visibilityState === 'visible' && cloudConfig.enabled) cloudPull(false);
+      }, AUTO_POLL_MS);
+    });
+  </script>
+</body>
+</html>
